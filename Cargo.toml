@@ -1,7 +1,8 @@
 [package]
-name = "ollama-guard"
-version = "0.3.0"
+name = "localai-guard"
+version = "0.4.0"
 edition = "2024"
+description = "Lightweight macOS Menu Bar & CLI cockpit for Local AI (Ollama, LM Studio, MLX, llama.cpp, ComfyUI)"
 
 [dependencies]
 sysinfo = "0.33"
