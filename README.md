@@ -1,55 +1,69 @@
 # ollama-guard
 
-A lightweight, fast macOS **CLI & Menu Bar** tool written in **Rust** to monitor unified memory, SSD swap usage, top RAM-consuming applications, and active local **Ollama** models in real time.
+A lightweight, native macOS **Menu Bar & CLI Cockpit** written in **Rust** for Apple Silicon Macs running local LLMs with **Ollama**.
 
-Built specifically for **16GB RAM / 256GB SSD Apple Silicon Macs** running local LLMs (e.g., Gemma 4, Qwen) to help prevent memory bottlenecks and unnecessary SSD swap wear.
+Built specifically for **16GB RAM / 256GB SSD Macs** to monitor unified memory, protect SSD health from heavy swap pressure, check which installed models fit in RAM, and unload active models in one click.
 
 <p align="center">
-  <img src="assets/menubar.png" alt="ollama-guard macOS Menu Bar" width="340" />
+  <img src="assets/menubar.png" alt="ollama-guard macOS Menu Bar" width="380" />
 </p>
 
-## Features
+## Why ollama-guard?
 
-- **macOS Menu Bar Mode (`--bar`):** Lives right next to your Wi-Fi icon with live RAM percentage (`🟢 52%`), auto-refreshing every 3 seconds with a full dropdown breakdown.
-- **Live Terminal Watch (`--watch`):** Continuously refreshes system metrics in your terminal every 2 seconds.
-- **Unified Memory & Swap Tracking:** Shows exact RAM usage, available memory, and SSD swap pressure.
-- **Live Ollama Integration:** Queries the local Ollama API (`localhost:11434/api/ps`) to list currently loaded models and their memory/VRAM footprint.
-- **Top 5 RAM Consumers:** Aggregates running processes by name so you instantly see which apps to close before loading a large model.
+Standard RAM monitors don't know anything about your local AI workflow. `ollama-guard` bridges macOS system telemetry with the Ollama local API:
+
+- **One-Click Model Unload:** Instantly evict loaded models from RAM/VRAM (`keep_alive: 0`) without shutting down Ollama — reclaiming 8–10 GB of memory in a second.
+- **Live Model Fit Advisor:** Scans your installed Ollama models (`/api/tags`) and compares them against your real-time free memory (`✅ Fits easily` / `⚠️ Swap risk` / `❌ Low RAM`).
+- **SSD Swap Protection Alerts:** Sends native macOS notifications when SSD swap exceeds **1.5 GB** or RAM exceeds **88%**.
+- **Native macOS Menu Bar (`--bar`):** Lives next to your Wi-Fi icon (`🟢 52% · 1 AI`), auto-refreshing every 3 seconds with RAM bar, CPU %, SSD free space, and quick Activity Monitor shortcut.
+- **Smart Process Grouping:** Aggregates multi-process apps (like Chrome Helper renderers) into clean single-app totals.
+- **Bilingual Support:** English by default, with built-in Turkish support (`--tr` / `--en`).
 
 ## Usage
 
 ```bash
-# Instant CLI snapshot
+# Instant CLI cockpit snapshot
 ollama-guard
 
 # Live terminal monitoring (refreshes every 2s)
 ollama-guard --watch
 
-# Run in macOS Menu Bar next to Wi-Fi (refreshes every 3s)
+# Unload all active Ollama models from RAM immediately
+ollama-guard --unload
+
+# Run in macOS Menu Bar (refreshes every 3s)
 nohup ollama-guard --bar >/dev/null 2>&1 &
+
+# Force Turkish or English output
+ollama-guard --bar --tr
+ollama-guard --en
 ```
 
 ## Example CLI Output
 
 ```text
-=== OLLAMA GUARD (macOS Bellek & Yerel AI Takibi) ===
+=== OLLAMA GUARD v0.3 (macOS Memory & Local AI Cockpit) ===
 
-[Sistem Belleği]
-  RAM  : 8.28 GB / 16.00 GB (51.7% dolu) | Boşta: 7.56 GB
-  Swap : 0 MB / 0 MB
+[System Resources]
+  RAM  : [███████░░░░░░░] 50.4%  (8.06 GB / 16.00 GB | Free: 7.51 GB)
+  Swap : 0 MB / 0 MB   |   CPU: 14%   |   SSD Free: 142.30 GB / 228.27 GB
 
-[Yerel Ollama Servisi]
-  ● Servis aktif, şu an RAM'de yüklü model yok.
+[Local Ollama Service]
+  ● Service running, no model currently loaded in RAM.
 
-[En Çok RAM Kullanan 5 Uygulama]
-  1. Google Chrome Helper (Renderer)  1.20 GB
-  2. Ollama                           674 MB
-  3. Google Chrome                    447 MB
-  4. mdworker_shared                  404 MB
-  5. WindowServer                     312 MB
+[Installed Models — RAM Fit Advisor]
+  • gemma4:12b                 8.10 GB    ! Swap risk
+  • qwen2.5:7b                 4.70 GB    ✓ Fits easily
 
-[Durum Değerlendirmesi]
-  RAHAT: Sistem ferah. Yerel yapay zeka modeli çalıştırmak için uygun.
+[Top 5 RAM Consumers]
+  1. Google Chrome                2.51 GB
+  2. Ollama                       309 MB
+  3. Visual Studio Code           404 MB
+  4. mdworker_shared              312 MB
+  5. WindowServer                 248 MB
+
+[Health Verdict]
+  SAFE: System is healthy and ready for local LLM workloads.
 ```
 
 ## Installation
@@ -64,5 +78,5 @@ cargo install --path .
 
 ## Tech Stack
 
-- **Rust** (`sysinfo`, `ureq`, `serde`, `colored`, `tao`, `tray-icon`)
-- **Ollama Local REST API**
+- **Rust** (`sysinfo`, `ureq`, `serde`, `serde_json`, `colored`, `tao`, `tray-icon`)
+- **Ollama Local REST API** (`/api/ps`, `/api/tags`, `/api/generate`)
