@@ -4,6 +4,10 @@ A lightweight, fast macOS **CLI & Menu Bar** tool written in **Rust** to monitor
 
 Built specifically for **16GB RAM / 256GB SSD Apple Silicon Macs** running local LLMs (e.g., Gemma 4, Qwen) to help prevent memory bottlenecks and unnecessary SSD swap wear.
 
+<p align="center">
+  <img src="assets/menubar.png" alt="ollama-guard macOS Menu Bar" width="340" />
+</p>
+
 ## Features
 
 - **macOS Menu Bar Mode (`--bar`):** Lives right next to your Wi-Fi icon with live RAM percentage (`🟢 52%`), auto-refreshing every 3 seconds with a full dropdown breakdown.
