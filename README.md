@@ -80,3 +80,12 @@ cargo install --path .
 
 - **Rust** (`sysinfo`, `ureq`, `serde`, `serde_json`, `colored`, `tao`, `tray-icon`)
 - **Ollama Local REST API** (`/api/ps`, `/api/tags`, `/api/generate`)
+
+## System Requirements & Compatibility
+
+| Requirement | Support |
+| :--- | :--- |
+| **OS** | macOS 12 Monterey or later (macOS 14 Sonoma+ recommended for local Ollama) |
+| **Architecture** | **Apple Silicon** (`M1` / `M2` / `M3` / `M4` — primary target) & **Intel Mac** (`x86_64`, via source build) |
+| **Footprint** | ~10–15 MB RAM, ~3 MB binary |
+| **Build Tools** | Rust & Cargo (`rustup.rs`) |

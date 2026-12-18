@@ -81,6 +81,7 @@ struct SystemSnapshot {
     avail_mem: u64,
     used_swap: u64,
     total_swap: u64,
+    chip_name: String,
     ram_pct: f64,
     cpu_pct: f32,
     ssd_avail: u64,
@@ -106,6 +107,7 @@ enum UiEvent {
 struct TrayUi {
     lang: Lang,
     tray_icon: TrayIcon,
+    header_item: MenuItem,
     ram_item: MenuItem,
     swap_cpu_item: MenuItem,
     ssd_item: MenuItem,
@@ -136,13 +138,18 @@ impl TrayUi {
         let title = format!("{} {:.0}%{}", dot, snap.ram_pct, ai_badge);
         self.tray_icon.set_title(Some(&title));
 
-        let bar = progress_bar(snap.ram_pct, 10);
+        self.header_item.set_text(format!(
+            "⚡ OLLAMA GUARD v0.3   ·   {}",
+            snap.chip_name
+        ));
+
+        let bar = progress_bar_dots(snap.ram_pct, 10);
         let free_label = match self.lang {
             Lang::Tr => "Boşta",
             Lang::En => "Free",
         };
         self.ram_item.set_text(format!(
-            "RAM {} {:.1}%  ({} / {} | {}: {})",
+            "RAM   {}   {:.1}%    ({} / {}  ·  {}: {})   ",
             bar,
             snap.ram_pct,
             format_bytes(snap.used_mem),
@@ -308,6 +315,16 @@ fn progress_bar(pct: f64, width: usize) -> String {
     format!("[{}{}]", "█".repeat(filled), "░".repeat(empty))
 }
 
+fn progress_bar_dots(pct: f64, width: usize) -> String {
+    let clamped = pct.clamp(0.0, 100.0);
+    let filled = ((clamped / 100.0) * width as f64).round() as usize;
+    let empty = width.saturating_sub(filled);
+    let mut dots = Vec::with_capacity(width);
+    for _ in 0..filled { dots.push("●"); }
+    for _ in 0..empty { dots.push("○"); }
+    dots.join(" ")
+}
+
 fn format_bytes(bytes: u64) -> String {
     let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
     if gb >= 1.0 {
@@ -424,6 +441,12 @@ fn collect_snapshot(sys: &mut System, disks: &mut Disks) -> SystemSnapshot {
     let used_swap = sys.used_swap();
     let total_swap = sys.total_swap();
     let cpu_pct = sys.global_cpu_usage();
+    let chip_name = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "macOS".to_string());
 
     let (mut ssd_avail, mut ssd_total) = (0u64, 0u64);
     for disk in disks.list() {
@@ -469,6 +492,7 @@ fn collect_snapshot(sys: &mut System, disks: &mut Disks) -> SystemSnapshot {
         avail_mem,
         used_swap,
         total_swap,
+        chip_name,
         ram_pct,
         cpu_pct,
         ssd_avail,
@@ -747,6 +771,7 @@ fn run_menubar(lang: Lang) {
                 let menu = Menu::new();
 
                 // enabled = true keeps text crisp white instead of faded grey on macOS
+                let header_item = MenuItem::new("⚡ OLLAMA GUARD v0.3", true, None);
                 let ram_item = MenuItem::new("RAM: ...", true, None);
                 let swap_cpu_item = MenuItem::new("CPU / Swap: ...", true, None);
                 let ssd_item = MenuItem::new("SSD: ...", true, None);
@@ -819,6 +844,8 @@ fn run_menubar(lang: Lang) {
                 );
                 let quit_id = quit_item.id().clone();
 
+                let _ = menu.append(&header_item);
+                let _ = menu.append(&PredefinedMenuItem::separator());
                 let _ = menu.append(&ram_item);
                 let _ = menu.append(&swap_cpu_item);
                 let _ = menu.append(&ssd_item);
@@ -847,6 +874,7 @@ fn run_menubar(lang: Lang) {
                 ui = Some(TrayUi {
                     lang,
                     tray_icon,
+                    header_item,
                     ram_item,
                     swap_cpu_item,
                     ssd_item,
