@@ -1,0 +1,1751 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+use sysinfo::{Disks, System};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, State, WindowEvent};
+
+const HELPER_INSTALL_PATH: &str = "/Library/Application Support/LocalAI Guard/localai-fan-helper";
+
+// ==================== PERSISTENT CONFIG & FAN PRESETS ====================
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct FanPreset {
+    id: String,
+    name: String,
+    mode: String, // "auto" | "fixed" | "sensor"
+    fixed_rpm: u32,
+    sensor_name: String,
+    start_temp: f64,
+    max_temp: f64,
+    builtin: bool,
+}
+
+fn default_presets() -> Vec<FanPreset> {
+    vec![
+        FanPreset {
+            id: "auto".into(),
+            name: "Otomatik (macOS)".into(),
+            mode: "auto".into(),
+            fixed_rpm: 1000,
+            sensor_name: "CPU Core Average".into(),
+            start_temp: 55.0,
+            max_temp: 82.0,
+            builtin: true,
+        },
+        FanPreset {
+            id: "quiet".into(),
+            name: "Sessiz (1500 RPM)".into(),
+            mode: "fixed".into(),
+            fixed_rpm: 1500,
+            sensor_name: "CPU Core Average".into(),
+            start_temp: 55.0,
+            max_temp: 82.0,
+            builtin: true,
+        },
+        FanPreset {
+            id: "ai_cool".into(),
+            name: "AI Soğutma (Sensör 52-78°C)".into(),
+            mode: "sensor".into(),
+            fixed_rpm: 3000,
+            sensor_name: "CPU Core Average".into(),
+            start_temp: 52.0,
+            max_temp: 78.0,
+            builtin: true,
+        },
+        FanPreset {
+            id: "max".into(),
+            name: "Tam Patlama (Maksimum)".into(),
+            mode: "fixed".into(),
+            fixed_rpm: 4900,
+            sensor_name: "CPU Core Average".into(),
+            start_temp: 50.0,
+            max_temp: 75.0,
+            builtin: true,
+        },
+    ]
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+struct AppConfig {
+    lang: String,
+    refresh_secs: u64,
+    swap_alert_gb: f64,
+    hide_system_procs: bool,
+    use_fahrenheit: bool,
+    precise_temp: bool,
+    show_dock_icon: bool,
+    bar_show_ram: bool,
+    bar_show_temp: bool,
+    bar_show_fan: bool,
+    bar_show_ai: bool,
+    // Fan control settings
+    active_preset_id: String,
+    ai_auto_cool: bool,
+    stress_auto_cool: bool,
+    ai_cool_preset_id: String,
+    presets: Vec<FanPreset>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            lang: "tr".into(),
+            refresh_secs: 3,
+            swap_alert_gb: 1.5,
+            hide_system_procs: true,
+            use_fahrenheit: false,
+            precise_temp: false,
+            show_dock_icon: false,
+            bar_show_ram: true,
+            bar_show_temp: true,
+            bar_show_fan: false,
+            bar_show_ai: true,
+            active_preset_id: "auto".into(),
+            ai_auto_cool: false,
+            stress_auto_cool: false,
+            ai_cool_preset_id: "ai_cool".into(),
+            presets: default_presets(),
+        }
+    }
+}
+
+impl AppConfig {
+    fn path() -> PathBuf {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home)
+            .join(".config")
+            .join("localai-guard")
+            .join("config.json")
+    }
+
+    fn load() -> Self {
+        let mut cfg = fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
+            .unwrap_or_default();
+        if cfg.presets.is_empty() {
+            cfg.presets = default_presets();
+        }
+        cfg
+    }
+
+    fn save(&self) {
+        let p = Self::path();
+        if let Some(parent) = p.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(p, json);
+        }
+    }
+}
+
+struct AppState {
+    config: Mutex<AppConfig>,
+    safety_override: Mutex<bool>,
+    ai_boost_active: Mutex<bool>,
+}
+
+// ==================== DATA MODELS ====================
+
+#[derive(Deserialize, Default)]
+struct OllamaPsResponse {
+    #[serde(default)]
+    models: Vec<OllamaModel>,
+}
+
+#[derive(Deserialize, Serialize, Default, Debug, Clone)]
+struct OllamaModel {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    size_vram: u64,
+}
+
+#[derive(Deserialize, Default)]
+struct OllamaTagsResponse {
+    #[serde(default)]
+    models: Vec<InstalledModel>,
+}
+
+#[derive(Deserialize, Serialize, Default, Debug, Clone)]
+struct InstalledModel {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Deserialize, Default)]
+struct OpenAiModelsResponse {
+    #[serde(default)]
+    data: Vec<OpenAiModel>,
+}
+
+#[derive(Deserialize, Default)]
+struct OpenAiModel {
+    #[serde(default)]
+    id: String,
+}
+
+#[derive(Serialize, Clone)]
+struct TempSensor {
+    name: String,
+    category: String,
+    icon: String, // "wifi" | "cpu" | "gpu" | "mem" | "power" | "ssd"
+    temp_c: f64,
+}
+
+#[derive(Serialize, Clone)]
+struct FanInfo {
+    name: String,
+    current_rpm: u32,
+    min_rpm: u32,
+    max_rpm: u32,
+}
+
+#[derive(Serialize, Clone)]
+struct ActiveEngine {
+    name: String,
+    detail: String,
+    active_workload: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct PortStatus {
+    name: String,
+    port: u16,
+    open: bool,
+    latency_ms: Option<u64>,
+}
+
+#[derive(Serialize, Clone)]
+struct ProcessEntry {
+    name: String,
+    mem_bytes: u64,
+    can_close: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct CleanResult {
+    closed_apps: Vec<String>,
+    unloaded_models: usize,
+    reclaimed_bytes: u64,
+}
+
+#[derive(Serialize, Clone)]
+struct SystemSnapshot {
+    chip_name: String,
+    model_id: String,
+    os_version: String,
+    total_mem: u64,
+    used_mem: u64,
+    avail_mem: u64,
+    used_swap: u64,
+    total_swap: u64,
+    ram_pct: f64,
+    cpu_pct: f32,
+    ssd_avail: u64,
+    ssd_total: u64,
+    mem_pressure: String,
+    gpu_limit_gb: f64,
+    cpu_temp_c: Option<f64>,
+    gpu_temp_c: Option<f64>,
+    ssd_temp_c: Option<f64>,
+    sensors: Vec<TempSensor>,
+    fans: Vec<FanInfo>,
+    fan_helper_ready: bool,
+    fan_safety_override: bool,
+    fan_ai_boost_active: bool,
+    engines: Vec<ActiveEngine>,
+    ollama_loaded: Vec<OllamaModel>,
+    installed_models: Vec<InstalledModel>,
+    top_procs: Vec<ProcessEntry>,
+    cleanable_apps: Vec<ProcessEntry>,
+    ports: Vec<PortStatus>,
+    launch_at_login: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct OllamaTuning {
+    flash_attention: bool,
+    kv_cache_type: String,
+    keep_alive: String,
+    max_loaded_models: String,
+    num_parallel: String,
+}
+
+// ==================== MACOS NATIVE HARDWARE SENSORS (AppleSMC + IOKit) ====================
+
+#[cfg(target_os = "macos")]
+mod mac_hw {
+    use super::{FanInfo, TempSensor};
+    use std::ffi::{c_char, c_void, CStr, CString};
+    use std::process::Command;
+    use std::ptr::null;
+    use std::sync::OnceLock;
+
+    #[repr(C)]
+    struct CfOpaque {
+        _private: [u8; 0],
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFTypeDictionaryKeyCallBacks: CfOpaque;
+        static kCFTypeDictionaryValueCallBacks: CfOpaque;
+
+        fn CFStringCreateWithCString(alloc: *const c_void, c_str: *const c_char, encoding: u32) -> *const c_void;
+        fn CFStringGetCString(the_string: *const c_void, buffer: *mut c_char, buffer_size: isize, encoding: u32) -> bool;
+        fn CFNumberCreate(alloc: *const c_void, the_type: isize, value_ptr: *const c_void) -> *const c_void;
+        fn CFDictionaryCreate(
+            alloc: *const c_void,
+            keys: *const *const c_void,
+            values: *const *const c_void,
+            num_values: isize,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> *const c_void;
+        fn CFArrayGetCount(the_array: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOHIDEventSystemClientCreate(allocator: *const c_void) -> *const c_void;
+        fn IOHIDEventSystemClientSetMatching(client: *const c_void, matching: *const c_void);
+        fn IOHIDEventSystemClientCopyServices(client: *const c_void) -> *const c_void;
+        fn IOHIDServiceClientCopyProperty(service: *const c_void, key: *const c_void) -> *const c_void;
+        fn IOHIDServiceClientCopyEvent(service: *const c_void, event_type: i64, options: i32, timestamp: i64) -> *const c_void;
+        fn IOHIDEventGetFloatValue(event: *const c_void, field: u32) -> f64;
+
+        fn IOServiceMatching(name: *const c_char) -> *const c_void;
+        fn IOServiceGetMatchingService(main_port: u32, matching: *const c_void) -> u32;
+        fn IOServiceOpen(service: u32, owning_task: u32, conn_type: u32, connect: *mut u32) -> i32;
+        fn IOServiceClose(connect: u32) -> i32;
+        fn IOObjectRelease(object: u32) -> i32;
+        fn IOConnectCallStructMethod(
+            connection: u32,
+            selector: u32,
+            input_struct: *const c_void,
+            input_size: usize,
+            output_struct: *mut c_void,
+            output_size: *mut usize,
+        ) -> i32;
+    }
+
+    extern "C" {
+        static mach_task_self_: u32;
+    }
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct SmcVers {
+        major: u8,
+        minor: u8,
+        build: u8,
+        reserved: u8,
+        release: u16,
+    }
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct SmcPLimitData {
+        version: u16,
+        length: u16,
+        cpu_plimit: u32,
+        gpu_plimit: u32,
+        mem_plimit: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct SmcKeyInfo {
+        data_size: u32,
+        data_type: u32,
+        data_attributes: u8,
+    }
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct SmcKeyData {
+        key: u32,
+        vers: SmcVers,
+        p_limit_data: SmcPLimitData,
+        key_info: SmcKeyInfo,
+        result: u8,
+        status: u8,
+        data8: u8,
+        _pad: u8,
+        data32: u32,
+        bytes: [u8; 32],
+    }
+
+    fn fourcc(k: &[u8; 4]) -> u32 {
+        u32::from_be_bytes(*k)
+    }
+
+    fn open_smc() -> Option<u32> {
+        unsafe {
+            let cname = CString::new("AppleSMC").unwrap();
+            let matching = IOServiceMatching(cname.as_ptr());
+            if matching.is_null() {
+                return None;
+            }
+            let service = IOServiceGetMatchingService(0, matching);
+            if service == 0 {
+                return None;
+            }
+            let mut conn: u32 = 0;
+            let res = IOServiceOpen(service, mach_task_self_, 0, &mut conn);
+            IOObjectRelease(service);
+            if res == 0 { Some(conn) } else { None }
+        }
+    }
+
+    unsafe fn smc_read(conn: u32, key: &[u8; 4]) -> Option<([u8; 32], u32, u32)> {
+        let mut input = SmcKeyData::default();
+        let mut output = SmcKeyData::default();
+        let size = std::mem::size_of::<SmcKeyData>();
+        let mut out_size = size;
+
+        input.key = fourcc(key);
+        input.data8 = 9; // kSMCGetKeyInfo
+        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) != 0
+            || output.result != 0
+        {
+            return None;
+        }
+        let data_size = output.key_info.data_size;
+        let data_type = output.key_info.data_type;
+
+        input.key_info.data_size = data_size;
+        input.data8 = 5; // kSMCReadKey
+        out_size = size;
+        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) != 0
+            || output.result != 0
+        {
+            return None;
+        }
+        Some((output.bytes, data_size, data_type))
+    }
+
+    unsafe fn smc_key_at_index(conn: u32, index: u32) -> Option<[u8; 4]> {
+        let mut input = SmcKeyData::default();
+        let mut output = SmcKeyData::default();
+        let size = std::mem::size_of::<SmcKeyData>();
+        let mut out_size = size;
+        input.data8 = 8; // kSMCGetKeyFromIndex
+        input.data32 = index;
+        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) == 0
+            && output.result == 0
+        {
+            Some(output.key.to_be_bytes())
+        } else {
+            None
+        }
+    }
+
+    fn decode_temp(bytes: &[u8; 32], size: u32, dtype: u32) -> Option<f64> {
+        let val = if dtype == fourcc(b"flt ") && size >= 4 {
+            f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64
+        } else if dtype == fourcc(b"sp78") && size >= 2 {
+            (i16::from_be_bytes([bytes[0], bytes[1]]) as f64) / 256.0
+        } else {
+            return None;
+        };
+        if val.is_finite() && (12.0..=115.0).contains(&val) {
+            Some((val * 10.0).round() / 10.0)
+        } else {
+            None
+        }
+    }
+
+    fn decode_fan_rpm(bytes: &[u8; 32], size: u32, dtype: u32) -> u32 {
+        if dtype == fourcc(b"flt ") && size >= 4 {
+            let v = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            if v.is_finite() && v >= 0.0 {
+                return v.round() as u32;
+            }
+        } else if dtype == fourcc(b"fpe2") && size >= 2 {
+            return (u16::from_be_bytes([bytes[0], bytes[1]]) as f32 / 4.0).round() as u32;
+        }
+        0
+    }
+
+    fn ssd_display_name() -> &'static str {
+        static SSD_NAME: OnceLock<String> = OnceLock::new();
+        SSD_NAME.get_or_init(|| {
+            if let Ok(out) = Command::new("diskutil").args(["info", "disk0"]).output() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                for line in s.lines() {
+                    if line.contains("Device / Media Name:") {
+                        if let Some(name) = line.split(':').nth(1) {
+                            let clean = name.trim();
+                            if !clean.is_empty() {
+                                return clean.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+            "APPLE SSD".to_string()
+        })
+    }
+
+    // Discover valid SMC temperature keys once and cache them for zero overhead
+    fn cached_smc_temp_keys() -> &'static Vec<[u8; 4]> {
+        static KEYS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
+        KEYS.get_or_init(|| {
+            let mut found = Vec::new();
+            let Some(conn) = open_smc() else {
+                return found;
+            };
+            unsafe {
+                let total = smc_read(conn, b"#KEY")
+                    .map(|(b, _, _)| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                    .unwrap_or(0)
+                    .min(2500);
+                for idx in 0..total {
+                    if let Some(k) = smc_key_at_index(conn, idx) {
+                        if k[0] == b'T' {
+                            if let Some((b, s, t)) = smc_read(conn, &k) {
+                                if decode_temp(&b, s, t).is_some() {
+                                    found.push(k);
+                                }
+                            }
+                        }
+                    }
+                }
+                IOServiceClose(conn);
+            }
+            found.sort();
+            found
+        })
+    }
+
+    // Fallback IOKit HID reader (filters out tcal calibration constants)
+    fn read_hid_die_and_nand() -> (Option<f64>, Option<f64>) {
+        const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+        const K_CF_NUMBER_SINT32_TYPE: isize = 3;
+        const K_IOHID_EVENT_TYPE_TEMPERATURE: i64 = 15;
+
+        let mut pmu_dies = Vec::new();
+        let mut nand_temps = Vec::new();
+
+        unsafe {
+            let make_cf = |s: &str| {
+                let c = CString::new(s).unwrap();
+                CFStringCreateWithCString(null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8)
+            };
+            let client = IOHIDEventSystemClientCreate(null());
+            if client.is_null() {
+                return (None, None);
+            }
+            let k_page = make_cf("PrimaryUsagePage");
+            let k_usage = make_cf("PrimaryUsage");
+            let page_val: i32 = 0xff00;
+            let usage_val: i32 = 5;
+            let v_page = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &page_val as *const _ as *const c_void);
+            let v_usage = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &usage_val as *const _ as *const c_void);
+            let keys = [k_page, k_usage];
+            let vals = [v_page, v_usage];
+            let dict = CFDictionaryCreate(
+                null(),
+                keys.as_ptr(),
+                vals.as_ptr(),
+                2,
+                &kCFTypeDictionaryKeyCallBacks as *const CfOpaque as *const c_void,
+                &kCFTypeDictionaryValueCallBacks as *const CfOpaque as *const c_void,
+            );
+            IOHIDEventSystemClientSetMatching(client, dict);
+            let services = IOHIDEventSystemClientCopyServices(client);
+            if !services.is_null() {
+                let prod_key = make_cf("Product");
+                let count = CFArrayGetCount(services);
+                for i in 0..count {
+                    let svc = CFArrayGetValueAtIndex(services, i);
+                    if svc.is_null() {
+                        continue;
+                    }
+                    let event = IOHIDServiceClientCopyEvent(svc, K_IOHID_EVENT_TYPE_TEMPERATURE, 0, 0);
+                    if event.is_null() {
+                        continue;
+                    }
+                    let temp = IOHIDEventGetFloatValue(event, (K_IOHID_EVENT_TYPE_TEMPERATURE as u32) << 16);
+                    CFRelease(event);
+                    if !temp.is_finite() || !(12.0..=115.0).contains(&temp) {
+                        continue;
+                    }
+                    let name_ref = IOHIDServiceClientCopyProperty(svc, prod_key);
+                    if !name_ref.is_null() {
+                        let mut buf = [0i8; 256];
+                        if CFStringGetCString(name_ref, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8) {
+                            let name = CStr::from_ptr(buf.as_ptr()).to_string_lossy().to_lowercase();
+                            if name.contains("tcal") {
+                                // Skip calibration constants!
+                            } else if name.contains("nand") {
+                                nand_temps.push(temp);
+                            } else if name.contains("tdie") {
+                                pmu_dies.push(temp);
+                            }
+                        }
+                        CFRelease(name_ref);
+                    }
+                }
+                CFRelease(prod_key);
+                CFRelease(services);
+            }
+            CFRelease(dict);
+            CFRelease(v_usage);
+            CFRelease(v_page);
+            CFRelease(k_usage);
+            CFRelease(k_page);
+            CFRelease(client);
+        }
+
+        let avg = |v: &[f64]| {
+            if v.is_empty() {
+                None
+            } else {
+                Some(((v.iter().sum::<f64>() / v.len() as f64) * 10.0).round() / 10.0)
+            }
+        };
+        (avg(&pmu_dies), avg(&nand_temps))
+    }
+
+    pub fn read_temp_sensors() -> Vec<TempSensor> {
+        let mut airport: Option<f64> = None;
+        let mut mem_prox: Option<f64> = None;
+        let mut eff_cores: Vec<f64> = Vec::new();
+        let mut perf_cores: Vec<f64> = Vec::new();
+        let mut gpu_clusters: Vec<f64> = Vec::new();
+        let mut ssd_temps: Vec<f64> = Vec::new();
+        let mut pmu_temps: Vec<f64> = Vec::new();
+
+        if let Some(conn) = open_smc() {
+            unsafe {
+                for key in cached_smc_temp_keys() {
+                    let Some((b, s, t)) = smc_read(conn, key) else {
+                        continue;
+                    };
+                    let Some(temp) = decode_temp(&b, s, t) else {
+                        continue;
+                    };
+                    match key {
+                        b"TW0P" | b"TW0p" => airport = Some(temp),
+                        b"Tm0P" | b"Tm0p" => mem_prox = Some(temp),
+                        [b'T', b'H', _, _] => ssd_temps.push(temp),
+                        [b'T', b'e', _, _] => eff_cores.push(temp),
+                        [b'T', b'p', _, _] => perf_cores.push(temp),
+                        [b'T', b'g', _, _] => gpu_clusters.push(temp),
+                        [b'T', b'P', _, _] | [b'T', b'V', _, _] => pmu_temps.push(temp),
+                        _ => {}
+                    }
+                }
+                IOServiceClose(conn);
+            }
+        }
+
+        let (hid_pmu_avg, hid_nand_avg) = read_hid_die_and_nand();
+        if ssd_temps.is_empty() {
+            if let Some(n) = hid_nand_avg {
+                ssd_temps.push(n);
+            }
+        }
+
+        let round1 = |v: f64| (v * 10.0).round() / 10.0;
+        let avg_opt = |v: &[f64]| -> Option<f64> {
+            if v.is_empty() { None } else { Some(round1(v.iter().sum::<f64>() / v.len() as f64)) }
+        };
+
+        let mut list: Vec<TempSensor> = Vec::new();
+
+        // 1. Airport Proximity (Wi-Fi)
+        if let Some(t) = airport {
+            list.push(TempSensor {
+                name: "Airport Proximity".into(),
+                category: "Sistem".into(),
+                icon: "wifi".into(),
+                temp_c: t,
+            });
+        }
+
+        // 2. CPU Core Average + Efficiency Cores + Performance Cores (clean natural numbering!)
+        let mut all_cpu = Vec::new();
+        all_cpu.extend_from_slice(&eff_cores);
+        all_cpu.extend_from_slice(&perf_cores);
+        if let Some(avg_c) = avg_opt(&all_cpu).or(hid_pmu_avg) {
+            list.push(TempSensor {
+                name: "CPU Core Average".into(),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: avg_c,
+            });
+        }
+        for (i, t) in eff_cores.iter().take(8).enumerate() {
+            list.push(TempSensor {
+                name: format!("CPU Efficiency Core {}", i + 1),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: *t,
+            });
+        }
+        for (i, t) in perf_cores.iter().take(12).enumerate() {
+            list.push(TempSensor {
+                name: format!("CPU Performance Core {}", i + 1),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: *t,
+            });
+        }
+
+        // 3. GPU Clusters + GPU Cluster Average
+        for (i, t) in gpu_clusters.iter().take(8).enumerate() {
+            list.push(TempSensor {
+                name: format!("GPU Cluster {}", i + 1),
+                category: "GPU".into(),
+                icon: "gpu".into(),
+                temp_c: *t,
+            });
+        }
+        if let Some(avg_g) = avg_opt(&gpu_clusters) {
+            list.push(TempSensor {
+                name: "GPU Cluster Average".into(),
+                category: "GPU".into(),
+                icon: "gpu".into(),
+                temp_c: avg_g,
+            });
+        }
+
+        // 4. Memory Proximity & Power Manager Die Average
+        if let Some(t) = mem_prox {
+            list.push(TempSensor {
+                name: "Memory Proximity".into(),
+                category: "Sistem".into(),
+                icon: "mem".into(),
+                temp_c: t,
+            });
+        }
+        if let Some(t) = avg_opt(&pmu_temps).or(hid_pmu_avg) {
+            list.push(TempSensor {
+                name: "Power Manager Die Average".into(),
+                category: "Sistem".into(),
+                icon: "power".into(),
+                temp_c: t,
+            });
+        }
+
+        // 5. Disk Drive (APPLE SSD)
+        if let Some(t) = avg_opt(&ssd_temps) {
+            list.push(TempSensor {
+                name: ssd_display_name().to_string(),
+                category: "Disk Sürücüleri".into(),
+                icon: "ssd".into(),
+                temp_c: t,
+            });
+        }
+
+        list
+    }
+
+    pub fn read_fans() -> Vec<FanInfo> {
+        let mut fans = Vec::new();
+        let Some(conn) = open_smc() else {
+            return fans;
+        };
+        unsafe {
+            let count = smc_read(conn, b"FNum")
+                .map(|(b, _, _)| b[0] as usize)
+                .unwrap_or(0)
+                .min(4);
+            for idx in 0..count {
+                let d = b'0' + idx as u8;
+                let current_rpm = smc_read(conn, &[b'F', d, b'A', b'c'])
+                    .map(|(b, s, t)| decode_fan_rpm(&b, s, t))
+                    .unwrap_or(0);
+                let min_rpm = smc_read(conn, &[b'F', d, b'M', b'n'])
+                    .map(|(b, s, t)| decode_fan_rpm(&b, s, t))
+                    .unwrap_or(1000);
+                let max_rpm = smc_read(conn, &[b'F', d, b'M', b'x'])
+                    .map(|(b, s, t)| decode_fan_rpm(&b, s, t))
+                    .unwrap_or(4900);
+                let name = if count == 1 {
+                    "Exhaust".into()
+                } else if idx == 0 {
+                    "Left Fan".into()
+                } else {
+                    format!("Fan {}", idx + 1)
+                };
+                fans.push(FanInfo {
+                    name,
+                    current_rpm,
+                    min_rpm,
+                    max_rpm,
+                });
+            }
+            IOServiceClose(conn);
+        }
+        fans
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod mac_hw {
+    use super::{FanInfo, TempSensor};
+    pub fn read_temp_sensors() -> Vec<TempSensor> { Vec::new() }
+    pub fn read_fans() -> Vec<FanInfo> { Vec::new() }
+}
+
+// ==================== FAN HELPER EXECUTION ====================
+
+fn is_fan_helper_ready() -> bool {
+    let p = Path::new(HELPER_INSTALL_PATH);
+    if !p.exists() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let parent_ok = p
+            .parent()
+            .and_then(|d| fs::metadata(d).ok())
+            .map(|m| m.uid() == 0 && (m.mode() & 0o022) == 0)
+            .unwrap_or(false);
+        if !parent_ok {
+            return false;
+        }
+        if let Ok(meta) = fs::metadata(p) {
+            return meta.uid() == 0 && (meta.mode() & 0o4000) != 0 && (meta.mode() & 0o022) == 0;
+        }
+    }
+    false
+}
+
+fn run_fan_helper(args: &[&str]) -> bool {
+    if !is_fan_helper_ready() {
+        return false;
+    }
+    Command::new(HELPER_INSTALL_PATH)
+        .args(args)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn apply_fan_auto_all() {
+    if is_fan_helper_ready() {
+        let count = mac_hw::read_fans().len().max(1);
+        for i in 0..count {
+            let idx_str = i.to_string();
+            let _ = run_fan_helper(&["auto", &idx_str]);
+        }
+    }
+}
+
+fn apply_fan_preset_tick(cfg: &AppConfig, sensors: &[TempSensor], fans: &[FanInfo], has_active_ai: bool, high_stress: bool) -> (bool, bool) {
+    if fans.is_empty() || !is_fan_helper_ready() {
+        return (false, false);
+    }
+
+    // 3rd Safety Lock: 88°C emergency thermal override
+    let max_chip_temp = sensors
+        .iter()
+        .filter(|s| s.category == "CPU" || s.category == "GPU")
+        .map(|s| s.temp_c)
+        .fold(0.0f64, f64::max);
+
+    if max_chip_temp >= 88.0 {
+        for (i, f) in fans.iter().enumerate() {
+            let _ = run_fan_helper(&["set", &i.to_string(), &f.max_rpm.to_string()]);
+        }
+        return (true, false);
+    }
+
+    // AI & High-Stress Auto Cooling
+    let ai_boost = (cfg.ai_auto_cool && has_active_ai) || (cfg.stress_auto_cool && (high_stress || max_chip_temp >= 70.0));
+    let target_id = if ai_boost {
+        &cfg.ai_cool_preset_id
+    } else {
+        &cfg.active_preset_id
+    };
+
+    let preset = cfg
+        .presets
+        .iter()
+        .find(|p| &p.id == target_id)
+        .or_else(|| cfg.presets.first());
+
+    let Some(p) = preset else {
+        apply_fan_auto_all();
+        return (false, false);
+    };
+
+    match p.mode.as_str() {
+        "auto" => {
+            apply_fan_auto_all();
+        }
+        "fixed" => {
+            for (i, f) in fans.iter().enumerate() {
+                let rpm = p.fixed_rpm.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
+            }
+        }
+        "sensor" => {
+            let temp = sensors
+                .iter()
+                .find(|s| s.name == p.sensor_name)
+                .or_else(|| sensors.iter().find(|s| s.name == "CPU Core Average"))
+                .map(|s| s.temp_c)
+                .unwrap_or(50.0);
+
+            let span = (p.max_temp - p.start_temp).max(5.0);
+            let ratio = ((temp - p.start_temp) / span).clamp(0.0, 1.0);
+
+            for (i, f) in fans.iter().enumerate() {
+                let min_r = f.min_rpm.max(800) as f64;
+                let max_r = f.max_rpm.max(1200) as f64;
+                let target = (min_r + ratio * (max_r - min_r)).round() as u32;
+                let _ = run_fan_helper(&["set", &i.to_string(), &target.to_string()]);
+            }
+        }
+        _ => apply_fan_auto_all(),
+    }
+
+    (false, ai_boost)
+}
+
+// ==================== SYSTEM TELEMETRY & APP CLEANER ====================
+
+fn read_sysctl(key: &str) -> String {
+    Command::new("sysctl")
+        .args(["-n", key])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn read_os_version() -> String {
+    let ver = Command::new("sw_vers")
+        .args(["-productVersion"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "macOS".into());
+    format!("macOS {}", ver)
+}
+
+fn probe_port(name: &str, port: u16) -> PortStatus {
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    let start = Instant::now();
+    let open = TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok();
+    PortStatus {
+        name: name.into(),
+        port,
+        open,
+        latency_ms: if open { Some(start.elapsed().as_millis() as u64) } else { None },
+    }
+}
+
+fn fetch_ollama_loaded() -> Result<Vec<OllamaModel>, ()> {
+    let resp = ureq::get("http://127.0.0.1:11434/api/ps")
+        .timeout(Duration::from_millis(220))
+        .call()
+        .map_err(|_| ())?;
+    let body = resp.into_string().map_err(|_| ())?;
+    let parsed: OllamaPsResponse = serde_json::from_str(&body).map_err(|_| ())?;
+    Ok(parsed.models)
+}
+
+fn fetch_installed_models() -> Vec<InstalledModel> {
+    let Ok(resp) = ureq::get("http://127.0.0.1:11434/api/tags")
+        .timeout(Duration::from_millis(220))
+        .call()
+    else {
+        return Vec::new();
+    };
+    let mut models = resp
+        .into_string()
+        .ok()
+        .and_then(|b| serde_json::from_str::<OllamaTagsResponse>(&b).ok())
+        .map(|r| r.models)
+        .unwrap_or_default();
+    models.sort_by(|a, b| b.size.cmp(&a.size));
+    models
+}
+
+fn fetch_lm_studio_models() -> Option<Vec<String>> {
+    let resp = ureq::get("http://127.0.0.1:1234/v1/models")
+        .timeout(Duration::from_millis(180))
+        .call()
+        .ok()?;
+    let body = resp.into_string().ok()?;
+    let parsed: OpenAiModelsResponse = serde_json::from_str(&body).ok()?;
+    Some(parsed.data.into_iter().map(|m| m.id).collect())
+}
+
+fn is_system_process(raw: &str) -> bool {
+    let l = raw.to_lowercase();
+    if l.starts_with("com.apple.") {
+        return true;
+    }
+    const SYS: &[&str] = &[
+        "mtlcompilerservice", "applespell", "mdworker", "mds", "windowserver",
+        "spotlight", "kernel_task", "launchd", "loginwindow", "coreaudiod",
+        "bluetoothd", "cloudd", "nsurlsessiond", "cfprefsd", "trustd",
+        "distnoted", "logd", "runningboardd", "coreservicesd", "iconservices",
+        "bird", "photolibraryd", "mediaanalysisd", "assistantd", "siri",
+        "controlcenter", "dock", "systemuiserver", "usernoted", "fileproviderd",
+        "rapportd", "sharingd", "locationd", "apfsd", "fseventsd", "timed",
+        "notifyd", "powerd", "thermald", "universalcontrol", "biomed",
+        "wallpaper", "corespotlightd", "screencaptureui", "intelligenceplatformd",
+        "triald", "contextstored", "routined", "suggestd", "knowledge-agent",
+        "localai-guard", "gemini", "finder",
+    ];
+    SYS.iter().any(|p| l.starts_with(p))
+}
+
+fn group_app_name(raw: &str) -> String {
+    if raw.starts_with("Google Chrome") { return "Google Chrome".into(); }
+    if raw.starts_with("Code Helper") || raw.starts_with("Visual Studio Code") || raw == "Electron" { return "Visual Studio Code".into(); }
+    // Never map com.apple.WebKit to Safari (prevents ghost Safari entries!)
+    if raw == "Safari" || raw.starts_with("Safari ") { return "Safari".into(); }
+    if raw.eq_ignore_ascii_case("ollama") || raw.starts_with("Ollama") { return "Ollama".into(); }
+    if raw.starts_with("LM Studio") { return "LM Studio".into(); }
+    if raw.starts_with("Cursor") { return "Cursor".into(); }
+    if raw.starts_with("Slack") { return "Slack".into(); }
+    if raw.starts_with("Discord") { return "Discord".into(); }
+    if raw.starts_with("Spotify") { return "Spotify".into(); }
+    if raw.starts_with("Brave Browser") { return "Brave Browser".into(); }
+    if raw.starts_with("Firefox") || raw.starts_with("plugin-container") { return "Firefox".into(); }
+    if raw.starts_with("Arc") && (raw == "Arc" || raw.starts_with("Arc Helper")) { return "Arc".into(); }
+    if raw.starts_with("Telegram") { return "Telegram".into(); }
+    if raw.starts_with("WhatsApp") { return "WhatsApp".into(); }
+    if raw.starts_with("Notion") { return "Notion".into(); }
+    if raw.starts_with("Figma") { return "Figma".into(); }
+    if raw.contains(" Helper") {
+        if let Some(base) = raw.split(" Helper").next() {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() { return trimmed.into(); }
+        }
+    }
+    raw.into()
+}
+
+fn is_safely_closable_app(name: &str) -> bool {
+    const CLOSABLE: &[&str] = &[
+        "Google Chrome", "Safari", "Arc", "Brave Browser", "Firefox",
+        "Slack", "Discord", "Spotify", "Telegram", "WhatsApp",
+        "Visual Studio Code", "Cursor", "Notion", "Figma",
+        "Microsoft Teams", "Zoom", "Mail", "Messages", "Music", "Photos", "Preview",
+    ];
+    CLOSABLE.iter().any(|a| a.eq_ignore_ascii_case(name))
+}
+
+fn quit_gui_app(app_name: &str) {
+    let safe = app_name.replace('"', "");
+    let script = format!("tell application \"{}\" to quit", safe);
+    let _ = Command::new("osascript").args(["-e", &script]).output();
+}
+
+fn fmt_bytes_short(bytes: u64) -> String {
+    let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gb >= 1.0 { format!("{:.1} GB", gb) } else { format!("{:.0} MB", bytes as f64 / (1024.0 * 1024.0)) }
+}
+
+fn launch_agent_path() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.localai-guard.plist")
+}
+
+fn is_launch_at_login() -> bool {
+    launch_agent_path().exists()
+}
+
+fn set_launch_at_login_impl(enable: bool) {
+    let plist = launch_agent_path();
+    let uid = Command::new("id").arg("-u").output().ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "501".into());
+    let domain = format!("gui/{}", uid);
+    let _ = Command::new("launchctl").args(["bootout", &domain, &plist.to_string_lossy()]).output();
+    if !enable {
+        let _ = fs::remove_file(&plist);
+        return;
+    }
+    let app_bin = PathBuf::from("/Applications/LocalAI Guard.app/Contents/MacOS/localai-guard-app");
+    let exe_path = if app_bin.exists() { app_bin } else { std::env::current_exe().unwrap_or(app_bin) };
+    if let Some(parent) = plist.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let content = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.mduhanfindikci.localai-guard</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>{}</string>\n    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n",
+        exe_path.to_string_lossy()
+    );
+    let _ = fs::write(&plist, content);
+}
+
+fn unload_ollama_impl() -> usize {
+    let Ok(models) = fetch_ollama_loaded() else { return 0; };
+    let mut count = 0;
+    for m in models {
+        let payload = serde_json::json!({ "model": m.name, "keep_alive": 0 }).to_string();
+        if ureq::post("http://127.0.0.1:11434/api/generate")
+            .set("Content-Type", "application/json")
+            .timeout(Duration::from_secs(3))
+            .send_string(&payload)
+            .is_ok()
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool) -> SystemSnapshot {
+    let mut sys = System::new_all();
+    thread::sleep(Duration::from_millis(120));
+    sys.refresh_cpu_all();
+    let disks = Disks::new_with_refreshed_list();
+
+    let total_mem = sys.total_memory();
+    let used_mem = sys.used_memory();
+    let avail_mem = sys.available_memory();
+    let used_swap = sys.used_swap();
+    let total_swap = sys.total_swap();
+    let cpu_pct = sys.global_cpu_usage();
+    let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
+
+    let chip_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Apple Silicon".into());
+    let model_id = read_sysctl("hw.model");
+    let os_version = read_os_version();
+
+    let (mut ssd_avail, mut ssd_total) = (0u64, 0u64);
+    for d in disks.list() {
+        if d.mount_point() == Path::new("/") {
+            ssd_avail = d.available_space();
+            ssd_total = d.total_space();
+            break;
+        }
+    }
+
+    let pressure_raw = read_sysctl("kern.memorystatus_vm_pressure_level");
+    let mem_pressure = match pressure_raw.as_str() { "4" => "Kritik", "2" => "Uyarı", _ => "Normal" }.to_string();
+
+    let wired_mb = read_sysctl("iogpu.wired_limit_mb").parse::<u64>().unwrap_or(0);
+    let gpu_limit_gb = if wired_mb > 0 { wired_mb as f64 / 1024.0 } else { (total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 0.75 };
+
+    let sensors = mac_hw::read_temp_sensors();
+    let fans = mac_hw::read_fans();
+
+    let cpu_temp_c = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
+        .or_else(|| sensors.iter().find(|s| s.category == "CPU").map(|s| s.temp_c));
+    let gpu_temp_c = sensors.iter().find(|s| s.name == "GPU Cluster Average").map(|s| s.temp_c)
+        .or_else(|| sensors.iter().find(|s| s.category == "GPU").map(|s| s.temp_c));
+    let ssd_temp_c = sensors.iter().find(|s| s.category == "Disk Sürücüleri").map(|s| s.temp_c);
+
+    // Track exact running GUI apps to guarantee no ghost buttons
+    let mut proc_totals: HashMap<String, u64> = HashMap::new();
+    let mut cleanable_totals: HashMap<String, u64> = HashMap::new();
+    let mut lm_studio_proc = false;
+    let mut llama_cpp_mem = 0u64;
+    let mut mlx_mem = 0u64;
+    let mut jan_mem = 0u64;
+    let mut comfy_mem = 0u64;
+
+    for proc_info in sys.processes().values() {
+        let raw_name = proc_info.name().to_string_lossy().into_owned();
+        let lower = raw_name.to_lowercase();
+        let mem = proc_info.memory();
+
+        if lower.contains("lm studio") || lower == "lms" { lm_studio_proc = true; }
+        if lower.contains("llama-server") || lower.contains("llama-cli") || lower.contains("llama.cpp") { llama_cpp_mem += mem; }
+        if lower == "jan" || lower.contains("cortex") { jan_mem += mem; }
+        let cmd_str = proc_info.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ").to_lowercase();
+        if cmd_str.contains("mlx_lm") || cmd_str.contains("mlx.server") { mlx_mem += mem; }
+        if cmd_str.contains("comfyui") { comfy_mem += mem; }
+
+        if cfg.hide_system_procs && is_system_process(&raw_name) {
+            continue;
+        }
+        let grouped = group_app_name(&raw_name);
+        *proc_totals.entry(grouped.clone()).or_insert(0) += mem;
+        if is_safely_closable_app(&grouped) {
+            *cleanable_totals.entry(grouped).or_insert(0) += mem;
+        }
+    }
+
+    let mut top_vec: Vec<(String, u64)> = proc_totals.into_iter().collect();
+    top_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    top_vec.truncate(6);
+    let top_procs = top_vec
+        .into_iter()
+        .map(|(name, mem_bytes)| ProcessEntry {
+            can_close: is_safely_closable_app(&name),
+            name,
+            mem_bytes,
+        })
+        .collect();
+
+    let mut clean_vec: Vec<(String, u64)> = cleanable_totals
+        .into_iter()
+        .filter(|(_, m)| *m >= 50 * 1024 * 1024)
+        .collect();
+    clean_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    let cleanable_apps = clean_vec
+        .into_iter()
+        .map(|(name, mem_bytes)| ProcessEntry { name, mem_bytes, can_close: true })
+        .collect();
+
+    let ports = vec![
+        probe_port("Ollama", 11434),
+        probe_port("LM Studio", 1234),
+        probe_port("llama.cpp", 8080),
+        probe_port("Apple MLX", 8000),
+        probe_port("ComfyUI", 8188),
+        probe_port("Open WebUI", 3000),
+    ];
+
+    let mut engines = Vec::new();
+    let mut ollama_loaded = Vec::new();
+
+    if let Ok(loaded) = fetch_ollama_loaded() {
+        let active = !loaded.is_empty();
+        let detail = if active {
+            loaded.iter().map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size))).collect::<Vec<_>>().join(", ")
+        } else {
+            "Aktif · Beklemede".into()
+        };
+        ollama_loaded = loaded;
+        engines.push(ActiveEngine { name: "Ollama".into(), detail, active_workload: active });
+    }
+    if let Some(lm_models) = fetch_lm_studio_models() {
+        let active = !lm_models.is_empty();
+        engines.push(ActiveEngine {
+            name: "LM Studio".into(),
+            detail: if active { lm_models.into_iter().take(2).collect::<Vec<_>>().join(", ") } else { "Port 1234 açık".into() },
+            active_workload: active,
+        });
+    } else if lm_studio_proc {
+        engines.push(ActiveEngine { name: "LM Studio".into(), detail: "Uygulama açık".into(), active_workload: false });
+    }
+    if llama_cpp_mem > 0 || ports.iter().any(|p| p.port == 8080 && p.open) {
+        engines.push(ActiveEngine { name: "llama.cpp".into(), detail: if llama_cpp_mem > 0 { fmt_bytes_short(llama_cpp_mem) } else { "Port 8080".into() }, active_workload: true });
+    }
+    if mlx_mem > 0 || ports.iter().any(|p| p.port == 8000 && p.open) {
+        engines.push(ActiveEngine { name: "Apple MLX".into(), detail: if mlx_mem > 0 { fmt_bytes_short(mlx_mem) } else { "Port 8000".into() }, active_workload: true });
+    }
+    if jan_mem > 0 {
+        engines.push(ActiveEngine { name: "Jan".into(), detail: fmt_bytes_short(jan_mem), active_workload: jan_mem > 512 * 1024 * 1024 });
+    }
+    if comfy_mem > 0 || ports.iter().any(|p| p.port == 8188 && p.open) {
+        engines.push(ActiveEngine { name: "ComfyUI".into(), detail: if comfy_mem > 0 { fmt_bytes_short(comfy_mem) } else { "Port 8188".into() }, active_workload: true });
+    }
+
+    SystemSnapshot {
+        chip_name,
+        model_id,
+        os_version,
+        total_mem,
+        used_mem,
+        avail_mem,
+        used_swap,
+        total_swap,
+        ram_pct,
+        cpu_pct,
+        ssd_avail,
+        ssd_total,
+        mem_pressure,
+        gpu_limit_gb,
+        cpu_temp_c,
+        gpu_temp_c,
+        ssd_temp_c,
+        sensors,
+        fans,
+        fan_helper_ready: is_fan_helper_ready(),
+        fan_safety_override: safety_override,
+        fan_ai_boost_active: ai_boost_active,
+        engines,
+        ollama_loaded,
+        installed_models: fetch_installed_models(),
+        top_procs,
+        cleanable_apps,
+        ports,
+        launch_at_login: is_launch_at_login(),
+    }
+}
+
+fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f64>, fan_rpm: Option<u32>, active_ai: usize) -> String {
+    let dot = if ram_pct >= 88.0 || temp_c.unwrap_or(0.0) >= 85.0 {
+        "🔴"
+    } else if ram_pct >= 72.0 || temp_c.unwrap_or(0.0) >= 70.0 {
+        "🟡"
+    } else {
+        "🟢"
+    };
+    let mut parts = Vec::new();
+    if cfg.bar_show_ram { parts.push(format!("{:.0}%", ram_pct)); }
+    if cfg.bar_show_temp {
+        if let Some(c) = temp_c {
+            let (val, unit) = if cfg.use_fahrenheit { (c * 9.0 / 5.0 + 32.0, "°F") } else { (c, "°C") };
+            parts.push(if cfg.precise_temp { format!("{:.1}{}", val, unit) } else { format!("{:.0}{}", val, unit) });
+        }
+    }
+    if cfg.bar_show_fan {
+        if let Some(rpm) = fan_rpm { parts.push(format!("{}rpm", rpm)); }
+    }
+    if cfg.bar_show_ai && active_ai > 0 { parts.push(format!("{} AI", active_ai)); }
+    if parts.is_empty() { dot.into() } else { format!("{} {}", dot, parts.join(" · ")) }
+}
+
+fn read_launchctl_env(key: &str) -> String {
+    Command::new("launchctl").args(["getenv", key]).output().ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    let before_avail = sys.available_memory();
+
+    let unloaded_models = if unload_models { unload_ollama_impl() } else { 0 };
+    let mut closed = Vec::new();
+    for app in apps {
+        if is_safely_closable_app(&app) {
+            quit_gui_app(&app);
+            closed.push(app);
+        }
+    }
+
+    if !closed.is_empty() || unloaded_models > 0 {
+        thread::sleep(Duration::from_millis(1600));
+    }
+    sys.refresh_memory();
+    let after_avail = sys.available_memory();
+    let reclaimed_bytes = after_avail.saturating_sub(before_avail);
+
+    CleanResult {
+        closed_apps: closed,
+        unloaded_models,
+        reclaimed_bytes,
+    }
+}
+
+// ==================== TAURI COMMANDS ====================
+
+#[tauri::command]
+fn get_snapshot(state: State<AppState>) -> SystemSnapshot {
+    let cfg = state.config.lock().unwrap().clone();
+    let safe = *state.safety_override.lock().unwrap();
+    let boost = *state.ai_boost_active.lock().unwrap();
+    collect_snapshot(&cfg, safe, boost)
+}
+
+#[tauri::command]
+fn get_config(state: State<AppState>) -> AppConfig {
+    state.config.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn save_config(app: tauri::AppHandle, state: State<AppState>, new_cfg: AppConfig) {
+    new_cfg.save();
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if new_cfg.show_dock_icon {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+    *state.config.lock().unwrap() = new_cfg.clone();
+    // Apply fan preset immediately on change
+    thread::spawn(move || {
+        let sensors = mac_hw::read_temp_sensors();
+        let fans = mac_hw::read_fans();
+        let has_ai = fetch_ollama_loaded().map(|m| !m.is_empty()).unwrap_or(false)
+            || fetch_lm_studio_models().map(|m| !m.is_empty()).unwrap_or(false);
+        let _ = apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false);
+    });
+}
+
+#[tauri::command]
+fn install_fan_helper() -> Result<bool, String> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .ok_or_else(|| "Uygulama dizini bulunamadı.".to_string())?;
+
+    let candidates = [
+        exe_dir.join("localai-fan-helper"),
+        PathBuf::from("target/debug/localai-fan-helper"),
+        PathBuf::from("target/release/localai-fan-helper"),
+        PathBuf::from("src-tauri/target/debug/localai-fan-helper"),
+        PathBuf::from("src-tauri/target/release/localai-fan-helper"),
+    ];
+    let src = candidates
+        .iter()
+        .find(|p| p.exists())
+        .ok_or_else(|| "localai-fan-helper derlenmiş dosyası bulunamadı. Önce 'cargo build --bin localai-fan-helper' çalıştırın.".to_string())?;
+
+    let src_str = src.to_string_lossy().replace('\'', "'\\''");
+    let dst_dir = "/Library/Application Support/LocalAI Guard";
+    let shell_cmd = format!(
+        "mkdir -p '{}' && chown root:wheel '{}' && chmod 755 '{}' && cp '{}' '{}' && chown root:wheel '{}' && chmod 4755 '{}'",
+        dst_dir, dst_dir, dst_dir, src_str, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH
+    );
+    let apple_script = format!(
+        "do shell script \"{}\" with administrator privileges",
+        shell_cmd.replace('"', "\\\"")
+    );
+
+    let out = Command::new("osascript")
+        .args(["-e", &apple_script])
+        .output()
+        .map_err(|e| e.to_string())?;
+
+    if out.status.success() && is_fan_helper_ready() {
+        Ok(true)
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() { "Yönetici izni iptal edildi.".into() } else { err })
+    }
+}
+
+#[tauri::command]
+fn uninstall_fan_helper() -> Result<bool, String> {
+    apply_fan_auto_all();
+    let shell_cmd = format!("rm -f '{}'", HELPER_INSTALL_PATH);
+    let apple_script = format!(
+        "do shell script \"{}\" with administrator privileges",
+        shell_cmd.replace('"', "\\\"")
+    );
+    let out = Command::new("osascript").args(["-e", &apple_script]).output().map_err(|e| e.to_string())?;
+    Ok(out.status.success())
+}
+
+#[tauri::command]
+fn set_launch_at_login(enable: bool) -> bool {
+    set_launch_at_login_impl(enable);
+    is_launch_at_login()
+}
+
+#[tauri::command]
+fn unload_ollama() -> usize {
+    unload_ollama_impl()
+}
+
+#[tauri::command]
+fn clean_memory(apps: Vec<String>, unload_models: bool) -> CleanResult {
+    clean_memory_impl(apps, unload_models)
+}
+
+#[tauri::command]
+fn quit_single_app(app_name: String) {
+    if is_safely_closable_app(&app_name) {
+        quit_gui_app(&app_name);
+        thread::sleep(Duration::from_millis(1200));
+    }
+}
+
+#[tauri::command]
+fn control_ollama(action: String) {
+    match action.as_str() {
+        "start" => { let _ = Command::new("open").args(["-a", "Ollama"]).spawn(); }
+        "stop" => {
+            let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).spawn();
+            let _ = Command::new("pkill").args(["-x", "ollama"]).spawn();
+        }
+        "restart" => {
+            let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+            let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+            thread::sleep(Duration::from_millis(1000));
+            let _ = Command::new("open").args(["-a", "Ollama"]).spawn();
+        }
+        _ => {}
+    }
+}
+
+#[tauri::command]
+fn get_ollama_tuning() -> OllamaTuning {
+    let fa = read_launchctl_env("OLLAMA_FLASH_ATTENTION");
+    let kv = read_launchctl_env("OLLAMA_KV_CACHE_TYPE");
+    let ka = read_launchctl_env("OLLAMA_KEEP_ALIVE");
+    let ml = read_launchctl_env("OLLAMA_MAX_LOADED_MODELS");
+    let np = read_launchctl_env("OLLAMA_NUM_PARALLEL");
+    OllamaTuning {
+        flash_attention: fa == "1" || fa.eq_ignore_ascii_case("true"),
+        kv_cache_type: if kv.is_empty() { "f16".into() } else { kv },
+        keep_alive: if ka.is_empty() { "5m".into() } else { ka },
+        max_loaded_models: if ml.is_empty() { "1".into() } else { ml },
+        num_parallel: if np.is_empty() { "1".into() } else { np },
+    }
+}
+
+#[tauri::command]
+fn set_ollama_tuning(tuning: OllamaTuning, restart_ollama: bool) -> OllamaTuning {
+    let fa_val = if tuning.flash_attention { "1" } else { "0" };
+    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_FLASH_ATTENTION", fa_val]).output();
+    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_KV_CACHE_TYPE", &tuning.kv_cache_type]).output();
+    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_KEEP_ALIVE", &tuning.keep_alive]).output();
+    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_MAX_LOADED_MODELS", &tuning.max_loaded_models]).output();
+    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_NUM_PARALLEL", &tuning.num_parallel]).output();
+    if restart_ollama { control_ollama("restart".into()); }
+    get_ollama_tuning()
+}
+
+#[tauri::command]
+fn copy_text(text: String) {
+    if let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+    }
+}
+
+#[tauri::command]
+fn open_activity_monitor() {
+    let _ = Command::new("open").args(["-a", "Activity Monitor"]).spawn();
+}
+
+#[tauri::command]
+fn hide_window(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    apply_fan_auto_all();
+    app.exit(0);
+}
+
+// ==================== MAIN ====================
+
+fn main() {
+    let initial_cfg = AppConfig::load();
+
+    tauri::Builder::default()
+        .manage(AppState {
+            config: Mutex::new(initial_cfg.clone()),
+            safety_override: Mutex::new(false),
+            ai_boost_active: Mutex::new(false),
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            get_config,
+            save_config,
+            install_fan_helper,
+            uninstall_fan_helper,
+            set_launch_at_login,
+            unload_ollama,
+            clean_memory,
+            quit_single_app,
+            control_ollama,
+            get_ollama_tuning,
+            set_ollama_tuning,
+            copy_text,
+            open_activity_monitor,
+            hide_window,
+            quit_app
+        ])
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                let policy = if initial_cfg.show_dock_icon {
+                    tauri::ActivationPolicy::Regular
+                } else {
+                    tauri::ActivationPolicy::Accessory
+                };
+                app.set_activation_policy(policy);
+            }
+
+            // Clean Native Right-Click Tray Menu (Zero cheesy emojis)
+            let show_i = MenuItem::with_id(app, "show", "LocalAI Guard'ı Göster / Gizle", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let fan_auto = MenuItem::with_id(app, "fan_auto", "Fan: Otomatik (macOS)", true, None::<&str>)?;
+            let fan_ai = MenuItem::with_id(app, "fan_ai", "Fan: AI Soğutma", true, None::<&str>)?;
+            let fan_max = MenuItem::with_id(app, "fan_max", "Fan: Tam Patlama", true, None::<&str>)?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let clean_i = MenuItem::with_id(app, "clean", "Belleği Temizle (Arka Plan + AI)", true, None::<&str>)?;
+            let unload_i = MenuItem::with_id(app, "unload", "Aktif AI Modellerini Bellekten Temizle", true, None::<&str>)?;
+            let sep3 = PredefinedMenuItem::separator(app)?;
+            let prefs_i = MenuItem::with_id(app, "prefs", "Tercihler...", true, None::<&str>)?;
+            let act_i = MenuItem::with_id(app, "activity", "Etkinlik Monitörü", true, None::<&str>)?;
+            let sep4 = PredefinedMenuItem::separator(app)?;
+            let quit_i = MenuItem::with_id(app, "quit", "LocalAI Guard'ı Kapat", true, None::<&str>)?;
+
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &show_i, &sep1,
+                    &fan_auto, &fan_ai, &fan_max, &sep2,
+                    &clean_i, &unload_i, &sep3,
+                    &prefs_i, &act_i, &sep4,
+                    &quit_i,
+                ],
+            )?;
+
+            let _tray = TrayIconBuilder::with_id("main-tray")
+                .title("🟢 ...")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| {
+                    let set_preset = |pid: &str| {
+                        let state = app.state::<AppState>();
+                        let cfg = {
+                            let mut g = state.config.lock().unwrap();
+                            g.active_preset_id = pid.to_string();
+                            g.save();
+                            g.clone()
+                        };
+                        thread::spawn(move || {
+                            let s = mac_hw::read_temp_sensors();
+                            let f = mac_hw::read_fans();
+                            let _ = apply_fan_preset_tick(&cfg, &s, &f, false, false);
+                        });
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.emit("force-refresh", ());
+                        }
+                    };
+                    match event.id.as_ref() {
+                        "show" => {
+                            if let Some(win) = app.get_webview_window("main") {
+                                if win.is_visible().unwrap_or(false) {
+                                    let _ = win.hide();
+                                } else {
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        }
+                        "fan_auto" => set_preset("auto"),
+                        "fan_ai" => set_preset("ai_cool"),
+                        "fan_max" => set_preset("max"),
+                        "clean" => {
+                            let handle = app.clone();
+                            thread::spawn(move || {
+                                let cfg = handle.state::<AppState>().config.lock().unwrap().clone();
+                                let snap = collect_snapshot(&cfg, false, false);
+                                let names: Vec<String> = snap.cleanable_apps.into_iter().map(|a| a.name).collect();
+                                let _ = clean_memory_impl(names, true);
+                                if let Some(win) = handle.get_webview_window("main") {
+                                    let _ = win.emit("force-refresh", ());
+                                }
+                            });
+                        }
+                        "unload" => {
+                            thread::spawn(|| { let _ = unload_ollama_impl(); });
+                        }
+                        "prefs" => {
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                                let _ = win.emit("open-tab", "prefs");
+                            }
+                        }
+                        "activity" => {
+                            let _ = Command::new("open").args(["-a", "Activity Monitor"]).spawn();
+                        }
+                        "quit" => {
+                            apply_fan_auto_all();
+                            app.exit(0);
+                        }
+                        _ => {}
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false) {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
+                        }
+                    }
+                })
+                .build(app)?;
+
+            if let Some(win) = app.get_webview_window("main") {
+                let win_clone = win.clone();
+                win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = win_clone.hide();
+                    }
+                });
+            }
+
+            // Live Background Watchdog: Menu Bar Title + Sensor Fan Curve + AI Auto-Cooling + 88°C Safety Lock
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                let mut sys = System::new();
+                loop {
+                    let cfg = handle.state::<AppState>().config.lock().unwrap().clone();
+                    sys.refresh_memory();
+                    sys.refresh_cpu_usage();
+                    let total = sys.total_memory();
+                    let used = sys.used_memory();
+                    let ram_pct = if total > 0 { (used as f64 / total as f64) * 100.0 } else { 0.0 };
+                    let high_stress = sys.global_cpu_usage() >= 75.0;
+
+                    let sensors = mac_hw::read_temp_sensors();
+                    let fans = mac_hw::read_fans();
+                    let loaded_count = fetch_ollama_loaded().map(|m| m.len()).unwrap_or(0);
+                    let lm_active = fetch_lm_studio_models().map(|m| !m.is_empty()).unwrap_or(false);
+                    let other_ai_port = probe_port("llama.cpp", 8080).open
+                        || probe_port("MLX", 8000).open
+                        || probe_port("ComfyUI", 8188).open;
+                    let has_active_ai = loaded_count > 0 || lm_active || other_ai_port;
+
+                    let (safety, boost) = apply_fan_preset_tick(&cfg, &sensors, &fans, has_active_ai, high_stress);
+                    {
+                        let st = handle.state::<AppState>();
+                        *st.safety_override.lock().unwrap() = safety;
+                        *st.ai_boost_active.lock().unwrap() = boost;
+                    }
+
+                    let cpu_temp = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
+                        .or_else(|| sensors.first().map(|s| s.temp_c));
+                    let fan_rpm = fans.first().map(|f| f.current_rpm);
+
+                    let title = format_tray_title(&cfg, ram_pct, cpu_temp, fan_rpm, loaded_count + usize::from(lm_active));
+                    if let Some(tray) = handle.tray_by_id("main-tray") {
+                        let _ = tray.set_title(Some(&title));
+                    }
+                    thread::sleep(Duration::from_secs(cfg.refresh_secs.max(2)));
+                }
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running LocalAI Guard");
+}

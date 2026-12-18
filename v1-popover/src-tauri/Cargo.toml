@@ -1,0 +1,23 @@
+[package]
+name = "localai-guard-app"
+version = "1.2.0"
+edition = "2021"
+default-run = "localai-guard-app"
+
+[[bin]]
+name = "localai-guard-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "localai-fan-helper"
+path = "src/bin/fan_helper.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+ureq = { version = "2.12", default-features = false }
