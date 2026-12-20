@@ -4,3 +4,5 @@ v1-popover/src-tauri/target/
 .DS_Store
 
 .continue/
+
+dist/

@@ -1,58 +1,50 @@
-# LocalAI Guard
+# EXIS
 
-**Native macOS Control Center for Apple Silicon Local AI & Hardware Telemetry** — built with **Rust**, **Tauri v2**, and direct **AppleSMC / IOKit** bindings.
+**Unified Memory, Thermal & Local AI Control Center for Apple Silicon Macs.**
 
-Monitor unified memory, macOS memory pressure, GPU wired VRAM limits, per-core temperatures, fan RPM, active local AI engines (**Ollama, LM Studio, llama.cpp, Apple MLX, Jan, ComfyUI**), and thermal profiles from one lightweight desktop & menu bar utility — with automatic macOS Light/Dark appearance and zero Terminal setup.
-
-![LocalAI Guard Cockpit](assets/cockpit.png)
+EXIS is a lightweight, native macOS menu bar application built with **Rust**, **Tauri v2**, and direct **AppleSMC / IOKit** hardware telemetry.
 
 ## Key Features
 
-- **Unified Memory & Live Telemetry:** Real-time RAM history chart, macOS Memory Pressure (`Normal / Warn / Critical`), Swap usage, GPU Wired VRAM limit, CPU load, and SSD free space.
-- **Native Hardware Sensors (No `sudo`):** Direct AppleSMC / IOKit readings for `CPU Core Average`, Efficiency & Performance Cores, `GPU Clusters`, `Memory Proximity`, `Power Manager`, `APPLE SSD`, and live Fan RPM.
-- **Fan Control & Automatic Cooling Triggers:** Switch between Automatic, Fixed RPM, Sensor-based curves, and custom saved profiles. Automatically ramp cooling when a local AI workload loads or under heavy system stress (`CPU >= 75%` or `Chip >= 70°C`).
-- **Selective Memory Cleanup:** Safely quit background apps with an interactive confirmation sheet (standard macOS Quit signals) and unload active local AI models in one click.
-- **Model Fit Advisor:** Real-time Q4 memory compatibility across popular local LLM sizes and installed Ollama models.
-- **One-Click Ollama Tuning:** Manage `OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE` (`f16 / q8_0 / q4_0`), `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_LOADED_MODELS`, and `OLLAMA_NUM_PARALLEL` with live environment verification.
-- **Port Scanner & Diagnostic Report:** Live latency checks for local AI ports (`11434`, `1234`, `8080`, `8000`, `8188`, `3000`) and one-click structured system report copy.
-- **Native macOS Integration:** Automatic Light/Dark theme, customizable menu bar readout (`RAM %`, `°C/°F`, `RPM`, active AI count), right-click quick actions, and keyboard shortcuts (`⌘1-6`, `⌘R`, `⌘,`, `⌘W`).
+- **Unified Memory & Pressure Cockpit:** Live RAM usage, swap tracking, Apple Silicon wired GPU memory ceiling, and selective graceful background app cleanup.
+- **Native Hardware Sensors (AppleSMC + IOKit):** Reads CPU cores, GPU clusters, memory proximity, power manager die, and NVMe SSD temperatures directly with zero external binaries.
+- **Safe Fan Control & 3-Stage Soft Thermal Guard:**
+  - Works out of the box in **read-only mode** and adapts automatically to fanless MacBook Air models.
+  - Optional one-time `exis-fan-helper` installation enables fixed RPM, sensor-based curves, and custom profiles.
+  - **Soft Thermal Guard:** Ramps fan speed gradually (`+300 RPM` steps) above your chosen threshold (`95°C` / `90°C` / `98°C`), settles at a quiet **2000 RPM equilibrium floor**, and returns to your profile once the workload ends.
+  - **Hard Safety Locks:** Hardware minimum RPM floor, mandatory **100°C** emergency cooling with hysteresis, and automatic restore to **macOS Automatic** on app quit.
+- **Local AI Awareness & Ollama Tuning:** Detects **Ollama**, **LM Studio**, **llama.cpp**, **Apple MLX**, **Jan**, and **ComfyUI** on `127.0.0.1`, with KV-cache-aware model fit calculation and `LaunchAgent` plist sync.
+- **Native macOS Experience:** Monochrome Retina template menu bar icon, Light/Dark Graphite theme, full **English & Turkish** localization, and macOS shortcuts (`⌘1–6`, `⌘R`, `⌘,`, `⌘W`).
 
-## Screenshots
+## Real-World Thermal Benchmark
 
-| Fan Control & Triggers | Model Fit Advisor |
-| :---: | :---: |
-| ![Fan Control](assets/fan-control.png) | ![Models](assets/models.png) |
+Measured on **Mac mini (Apple M4 · 16 GB)** under sustained heavy GPU/CPU load:
 
-| AI Runtime Tuning | Port Scanner & Report |
-| :---: | :---: |
-| ![AI Tuning](assets/ai-tuning.png) | ![Debug Report](assets/debug-report.png) |
+| Cooling State | Peak Chip Temperature | Acoustics |
+| :--- | :---: | :--- |
+| Stock macOS curve (delayed ramp) | ~100°C | Late ramp after thermal soak |
+| EXIS 2000 RPM steady equilibrium | ~80–86°C | Quiet, steady airflow |
 
-| Preferences (General / Sensors / Menu Bar) |
-| :---: |
-| ![Preferences](assets/preferences.png) |
+## Installation
 
-## Installation (Apple Silicon macOS)
+1. Download **`EXIS-v2.0.0-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](../../releases).
+2. Verify checksum (optional): `shasum -a 256 -c SHA256SUMS.txt`
+3. Open the `.dmg` and drag **EXIS.app** to **Applications**.
 
-1. Download **`LocalAI-Guard-v1.2.0-AppleSilicon.dmg`** from [GitHub Releases](https://github.com/mduhanfindikci/localai-guard/releases/latest).
-2. Open the `.dmg` and drag **LocalAI Guard** into **Applications**.
-3. Because this open-source build is not yet Apple-notarized, run this one-time command if macOS Gatekeeper blocks the first launch:
+### macOS Gatekeeper Notice (Unsigned Open-Source Build)
 
-```bash
-xattr -cr "/Applications/LocalAI Guard.app"
-```
+EXIS is distributed without a paid Apple Developer notarization certificate. On first launch, right-click **EXIS.app -> Open -> Open**, or allow it under **System Settings -> Privacy & Security -> Open Anyway**.
 
 ## Build from Source
 
 ```bash
-git clone [https://github.com/mduhanfindikci/localai-guard.git](https://github.com/mduhanfindikci/localai-guard.git)
+git clone https://github.com/mduhanfindikci/localai-guard.git
 cd localai-guard
-./build_v1.2.sh
+./build-exis.sh
 ```
 
-## Security & Hardware Safety
+## Security & License
 
-Read [SECURITY.md](SECURITY.md) for full details on local-only execution, read-only default sensors, and the optional fan helper safety locks.
+See [SECURITY.md](SECURITY.md) for the full threat model. Released under the [MIT License](LICENSE) (*"AS IS"*, without warranty).
 
-## License
-
-MIT License — provided "as is" without warranty.
+*Apple, macOS, Mac, and Apple Silicon are trademarks of Apple Inc. EXIS is an independent open-source project.*
