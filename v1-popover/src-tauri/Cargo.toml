@@ -1,15 +1,15 @@
 [package]
-name = "localai-guard-app"
-version = "1.2.0"
+name = "exis"
+version = "2.0.0"
 edition = "2021"
-default-run = "localai-guard-app"
+default-run = "exis"
 
 [[bin]]
-name = "localai-guard-app"
+name = "exis"
 path = "src/main.rs"
 
 [[bin]]
-name = "localai-fan-helper"
+name = "exis-fan-helper"
 path = "src/bin/fan_helper.rs"
 
 [build-dependencies]
