@@ -92,8 +92,11 @@ struct AppConfig {
     bar_show_ai: bool,
     // Fan control settings
     active_preset_id: String,
-    ai_auto_cool: bool,
-    stress_auto_cool: bool,
+    auto_switch_mode: String,   // "off" | "ai" | "stress"
+    thermal_guard_enabled: bool,
+    thermal_guard_mode: String, // "soft" (95°C) | "balanced" (90°C) | "late" (98°C)
+    ai_auto_cool: bool,         // legacy compatibility mirror
+    stress_auto_cool: bool,     // legacy compatibility mirror
     ai_cool_preset_id: String,
     presets: Vec<FanPreset>,
 }
@@ -113,6 +116,9 @@ impl Default for AppConfig {
             bar_show_fan: false,
             bar_show_ai: true,
             active_preset_id: "auto".into(),
+            auto_switch_mode: String::new(),
+            thermal_guard_enabled: true,
+            thermal_guard_mode: "soft".into(),
             ai_auto_cool: false,
             stress_auto_cool: false,
             ai_cool_preset_id: "ai_cool".into(),
@@ -168,6 +174,29 @@ fn sanitize_config(cfg: &mut AppConfig) {
     } else {
         1.5
     };
+
+    // Single-select auto-switch migration & allowlist
+    cfg.auto_switch_mode = match cfg.auto_switch_mode.as_str() {
+        "off" | "ai" | "stress" => cfg.auto_switch_mode.clone(),
+        _ => {
+            if cfg.stress_auto_cool {
+                "stress".into()
+            } else if cfg.ai_auto_cool {
+                "ai".into()
+            } else {
+                "off".into()
+            }
+        }
+    };
+    cfg.ai_auto_cool = cfg.auto_switch_mode == "ai";
+    cfg.stress_auto_cool = cfg.auto_switch_mode == "stress";
+
+    // Thermal guard allowlist
+    cfg.thermal_guard_mode = match cfg.thermal_guard_mode.as_str() {
+        "soft" | "balanced" | "late" => cfg.thermal_guard_mode.clone(),
+        _ => "soft".into(),
+    };
+
     if cfg.presets.is_empty() {
         cfg.presets = default_presets();
     }
@@ -203,10 +232,45 @@ fn sanitize_config(cfg: &mut AppConfig) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ThermalPhase {
+    Normal,
+    Ramping,
+    HoldingFloor,
+    Emergency,
+}
+
+impl ThermalPhase {
+    fn as_str(self) -> &'static str {
+        match self {
+            ThermalPhase::Normal => "normal",
+            ThermalPhase::Ramping => "ramping",
+            ThermalPhase::HoldingFloor => "holding",
+            ThermalPhase::Emergency => "emergency",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ThermalGuardState {
+    phase: ThermalPhase,
+    current_rpm: u32,
+}
+
+impl Default for ThermalGuardState {
+    fn default() -> Self {
+        Self {
+            phase: ThermalPhase::Normal,
+            current_rpm: 0,
+        }
+    }
+}
+
 struct AppState {
     config: Mutex<AppConfig>,
     safety_override: Mutex<bool>,
     ai_boost_active: Mutex<bool>,
+    thermal_guard: Mutex<ThermalGuardState>,
 }
 
 // ==================== DATA MODELS ====================
@@ -321,6 +385,7 @@ struct SystemSnapshot {
     fans: Vec<FanInfo>,
     fan_helper_ready: bool,
     fan_safety_override: bool,
+    fan_thermal_state: String,
     fan_ai_boost_active: bool,
     engines: Vec<ActiveEngine>,
     ollama_loaded: Vec<OllamaModel>,
@@ -909,27 +974,189 @@ fn apply_fan_auto_all() {
     }
 }
 
-fn apply_fan_preset_tick(cfg: &AppConfig, sensors: &[TempSensor], fans: &[FanInfo], has_active_ai: bool, high_stress: bool) -> (bool, bool) {
+fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
+    match mode {
+        "balanced" => (90.0, 82.0, 68.0),
+        "late" => (98.0, 88.0, 72.0),
+        _ => (95.0, 86.0, 70.0), // "soft" default
+    }
+}
+
+fn compute_chip_avg_temp(sensors: &[TempSensor]) -> f64 {
+    let cpu_avg = sensors
+        .iter()
+        .find(|s| s.name == "CPU Core Average")
+        .map(|s| s.temp_c);
+    let gpu_avg = sensors
+        .iter()
+        .find(|s| s.name == "GPU Cluster Average")
+        .map(|s| s.temp_c);
+    match (cpu_avg, gpu_avg) {
+        (Some(c), Some(g)) => c.max(g),
+        (Some(c), None) => c,
+        (None, Some(g)) => g,
+        (None, None) => {
+            let vals: Vec<f64> = sensors
+                .iter()
+                .filter(|s| s.category == "CPU" || s.category == "GPU")
+                .map(|s| s.temp_c)
+                .collect();
+            if vals.is_empty() {
+                0.0
+            } else {
+                vals.iter().sum::<f64>() / vals.len() as f64
+            }
+        }
+    }
+}
+
+fn evaluate_thermal_guard(
+    state: &mut ThermalGuardState,
+    enabled: bool,
+    mode: &str,
+    chip_temp: f64,
+    observed_rpm: u32,
+    min_rpm: u32,
+    max_rpm: u32,
+) -> Option<u32> {
+    const HARD_EMERGENCY_TEMP: f64 = 100.0;
+    const HARD_EMERGENCY_RELEASE: f64 = 95.0;
+    const RAMP_STEP_RPM: u32 = 300;
+    const EQUILIBRIUM_FLOOR_RPM: u32 = 2000;
+
+    let safe_min = min_rpm.max(800);
+    let safe_max = max_rpm.max(safe_min);
+    let floor_rpm = EQUILIBRIUM_FLOOR_RPM.clamp(safe_min, safe_max);
+    let (trigger_temp, cool_target, release_temp) = thermal_guard_thresholds(mode);
+
+    if !chip_temp.is_finite() || chip_temp <= 0.0 {
+        return match state.phase {
+            ThermalPhase::Normal => None,
+            _ => Some(state.current_rpm.clamp(floor_rpm, safe_max)),
+        };
+    }
+
+    // Mandatory hardware safety lock at 100C regardless of soft-guard toggle
+    if chip_temp >= HARD_EMERGENCY_TEMP {
+        state.phase = ThermalPhase::Emergency;
+        state.current_rpm = safe_max;
+        return Some(safe_max);
+    }
+
+    if !enabled {
+        if state.phase == ThermalPhase::Emergency && chip_temp >= HARD_EMERGENCY_RELEASE {
+            state.current_rpm = safe_max;
+            return Some(safe_max);
+        }
+        state.phase = ThermalPhase::Normal;
+        state.current_rpm = 0;
+        return None;
+    }
+
+    match state.phase {
+        ThermalPhase::Emergency => {
+            if chip_temp >= HARD_EMERGENCY_RELEASE {
+                state.current_rpm = safe_max;
+                Some(safe_max)
+            } else if chip_temp <= cool_target {
+                state.phase = ThermalPhase::HoldingFloor;
+                state.current_rpm = floor_rpm;
+                Some(floor_rpm)
+            } else {
+                state.phase = ThermalPhase::Ramping;
+                state.current_rpm = state
+                    .current_rpm
+                    .saturating_sub(RAMP_STEP_RPM)
+                    .clamp(floor_rpm, safe_max);
+                Some(state.current_rpm)
+            }
+        }
+        ThermalPhase::Normal => {
+            if chip_temp >= trigger_temp {
+                state.phase = ThermalPhase::Ramping;
+                let start = observed_rpm
+                    .max(safe_min)
+                    .saturating_add(RAMP_STEP_RPM)
+                    .max(floor_rpm)
+                    .min(safe_max);
+                state.current_rpm = start;
+                Some(start)
+            } else {
+                state.current_rpm = 0;
+                None
+            }
+        }
+        ThermalPhase::Ramping => {
+            if chip_temp <= cool_target {
+                state.phase = ThermalPhase::HoldingFloor;
+                state.current_rpm = floor_rpm;
+                Some(floor_rpm)
+            } else if chip_temp >= trigger_temp - 2.0 {
+                let next = state
+                    .current_rpm
+                    .max(observed_rpm)
+                    .max(floor_rpm)
+                    .saturating_add(RAMP_STEP_RPM)
+                    .min(safe_max);
+                state.current_rpm = next;
+                Some(next)
+            } else {
+                let hold = state.current_rpm.clamp(floor_rpm, safe_max);
+                state.current_rpm = hold;
+                Some(hold)
+            }
+        }
+        ThermalPhase::HoldingFloor => {
+            if chip_temp >= trigger_temp {
+                state.phase = ThermalPhase::Ramping;
+                let next = floor_rpm.saturating_add(RAMP_STEP_RPM).min(safe_max);
+                state.current_rpm = next;
+                Some(next)
+            } else if chip_temp <= release_temp {
+                state.phase = ThermalPhase::Normal;
+                state.current_rpm = 0;
+                None
+            } else {
+                state.current_rpm = floor_rpm;
+                Some(floor_rpm)
+            }
+        }
+    }
+}
+
+fn apply_fan_preset_tick(
+    cfg: &AppConfig,
+    sensors: &[TempSensor],
+    fans: &[FanInfo],
+    has_active_ai: bool,
+    high_stress: bool,
+    guard_state: &mut ThermalGuardState,
+) -> (bool, bool) {
     if fans.is_empty() || !is_fan_helper_ready() {
+        guard_state.phase = ThermalPhase::Normal;
+        guard_state.current_rpm = 0;
         return (false, false);
     }
 
-    // 3rd Safety Lock: 88°C emergency thermal override
-    let max_chip_temp = sensors
-        .iter()
-        .filter(|s| s.category == "CPU" || s.category == "GPU")
-        .map(|s| s.temp_c)
-        .fold(0.0f64, f64::max);
+    let chip_temp = compute_chip_avg_temp(sensors);
+    let primary_fan = &fans[0];
+    let guard_floor = evaluate_thermal_guard(
+        guard_state,
+        cfg.thermal_guard_enabled,
+        &cfg.thermal_guard_mode,
+        chip_temp,
+        primary_fan.current_rpm,
+        primary_fan.min_rpm,
+        primary_fan.max_rpm,
+    );
+    let safety_active = guard_state.phase != ThermalPhase::Normal;
 
-    if max_chip_temp >= 88.0 {
-        for (i, f) in fans.iter().enumerate() {
-            let _ = run_fan_helper(&["set", &i.to_string(), &f.max_rpm.to_string()]);
-        }
-        return (true, false);
-    }
-
-    // AI & High-Stress Auto Cooling
-    let ai_boost = (cfg.ai_auto_cool && has_active_ai) || (cfg.stress_auto_cool && (high_stress || max_chip_temp >= 70.0));
+    // Single-select Auto-Switch Rule
+    let ai_boost = match cfg.auto_switch_mode.as_str() {
+        "ai" => has_active_ai,
+        "stress" => high_stress || chip_temp >= 75.0,
+        _ => false,
+    };
     let target_id = if ai_boost {
         &cfg.ai_cool_preset_id
     } else {
@@ -943,17 +1170,34 @@ fn apply_fan_preset_tick(cfg: &AppConfig, sensors: &[TempSensor], fans: &[FanInf
         .or_else(|| cfg.presets.first());
 
     let Some(p) = preset else {
-        apply_fan_auto_all();
-        return (false, false);
+        if let Some(floor) = guard_floor {
+            for (i, f) in fans.iter().enumerate() {
+                let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
+            }
+        } else {
+            apply_fan_auto_all();
+        }
+        return (safety_active, ai_boost);
     };
 
     match p.mode.as_str() {
         "auto" => {
-            apply_fan_auto_all();
+            if let Some(floor) = guard_floor {
+                for (i, f) in fans.iter().enumerate() {
+                    let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                    let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
+                }
+            } else {
+                apply_fan_auto_all();
+            }
         }
         "fixed" => {
             for (i, f) in fans.iter().enumerate() {
-                let rpm = p.fixed_rpm.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                let mut rpm = p.fixed_rpm.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                if let Some(floor) = guard_floor {
+                    rpm = rpm.max(floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000)));
+                }
                 let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
             }
         }
@@ -971,14 +1215,26 @@ fn apply_fan_preset_tick(cfg: &AppConfig, sensors: &[TempSensor], fans: &[FanInf
             for (i, f) in fans.iter().enumerate() {
                 let min_r = f.min_rpm.max(800) as f64;
                 let max_r = f.max_rpm.max(1200) as f64;
-                let target = (min_r + ratio * (max_r - min_r)).round() as u32;
+                let mut target = (min_r + ratio * (max_r - min_r)).round() as u32;
+                if let Some(floor) = guard_floor {
+                    target = target.max(floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000)));
+                }
                 let _ = run_fan_helper(&["set", &i.to_string(), &target.to_string()]);
             }
         }
-        _ => apply_fan_auto_all(),
+        _ => {
+            if let Some(floor) = guard_floor {
+                for (i, f) in fans.iter().enumerate() {
+                    let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
+                    let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
+                }
+            } else {
+                apply_fan_auto_all();
+            }
+        }
     }
 
-    (false, ai_boost)
+    (safety_active, ai_boost)
 }
 
 // ==================== SYSTEM TELEMETRY & APP CLEANER ====================
@@ -1173,7 +1429,7 @@ fn unload_ollama_impl() -> usize {
     count
 }
 
-fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool) -> SystemSnapshot {
+fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool, thermal_state: String) -> SystemSnapshot {
     let mut sys = System::new_all();
     thread::sleep(Duration::from_millis(120));
     sys.refresh_cpu_all();
@@ -1335,6 +1591,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
         fans,
         fan_helper_ready: is_fan_helper_ready(),
         fan_safety_override: safety_override,
+        fan_thermal_state: thermal_state,
         fan_ai_boost_active: ai_boost_active,
         engines,
         ollama_loaded,
@@ -1410,7 +1667,14 @@ fn get_snapshot(state: State<AppState>) -> SystemSnapshot {
     let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let safe = *state.safety_override.lock().unwrap_or_else(|e| e.into_inner());
     let boost = *state.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner());
-    collect_snapshot(&cfg, safe, boost)
+    let t_state = state
+        .thermal_guard
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .phase
+        .as_str()
+        .to_string();
+    collect_snapshot(&cfg, safe, boost, t_state)
 }
 
 #[tauri::command]
@@ -1432,13 +1696,20 @@ fn save_config(app: tauri::AppHandle, state: State<AppState>, mut new_cfg: AppCo
         let _ = app.set_activation_policy(policy);
     }
     *state.config.lock().unwrap_or_else(|e| e.into_inner()) = new_cfg.clone();
+    let handle = app.clone();
     // Apply fan preset immediately on change
     thread::spawn(move || {
         let sensors = mac_hw::read_temp_sensors();
         let fans = mac_hw::read_fans();
         let has_ai = fetch_ollama_loaded().map(|m| !m.is_empty()).unwrap_or(false)
             || fetch_lm_studio_models().map(|m| !m.is_empty()).unwrap_or(false);
-        let _ = apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false);
+        let st = handle.state::<AppState>();
+        let (safety, boost) = {
+            let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
+            apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false, &mut guard)
+        };
+        *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
+        *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
     });
 }
 
@@ -1770,6 +2041,7 @@ fn main() {
             config: Mutex::new(initial_cfg.clone()),
             safety_override: Mutex::new(false),
             ai_boost_active: Mutex::new(false),
+            thermal_guard: Mutex::new(ThermalGuardState::default()),
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -1846,10 +2118,13 @@ fn main() {
                             g.save();
                             g.clone()
                         };
+                        let handle = app.clone();
                         thread::spawn(move || {
                             let s = mac_hw::read_temp_sensors();
                             let f = mac_hw::read_fans();
-                            let _ = apply_fan_preset_tick(&cfg, &s, &f, false, false);
+                            let st = handle.state::<AppState>();
+                            let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
+                            let _ = apply_fan_preset_tick(&cfg, &s, &f, false, false, &mut guard);
                         });
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.emit("force-refresh", ());
@@ -1873,7 +2148,7 @@ fn main() {
                             let handle = app.clone();
                             thread::spawn(move || {
                                 let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                                let snap = collect_snapshot(&cfg, false, false);
+                                let snap = collect_snapshot(&cfg, false, false, "normal".into());
                                 let names: Vec<String> = snap.cleanable_apps.into_iter().map(|a| a.name).collect();
                                 let _ = clean_memory_impl(names, true);
                                 if let Some(win) = handle.get_webview_window("main") {
@@ -1953,7 +2228,11 @@ fn main() {
                         || probe_port("ComfyUI", 8188).open;
                     let has_active_ai = loaded_count > 0 || lm_active || other_ai_port;
 
-                    let (safety, boost) = apply_fan_preset_tick(&cfg, &sensors, &fans, has_active_ai, high_stress);
+                    let (safety, boost) = {
+                        let st = handle.state::<AppState>();
+                        let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
+                        apply_fan_preset_tick(&cfg, &sensors, &fans, has_active_ai, high_stress, &mut guard)
+                    };
                     {
                         let st = handle.state::<AppState>();
                         *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
@@ -2035,5 +2314,79 @@ mod tests {
         assert_eq!(bad.mode, "auto");
         assert_eq!(bad.fixed_rpm, 800);
         assert!(bad.max_temp >= bad.start_temp + 5.0);
+    }
+
+    #[test]
+    fn thermal_guard_ignores_normal_gaming_temps_up_to_90c() {
+        let mut st = ThermalGuardState::default();
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 86.0, 1500, 1000, 4900), None);
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 90.0, 1500, 1000, 4900), None);
+        assert_eq!(st.phase, ThermalPhase::Normal);
+    }
+
+    #[test]
+    fn thermal_guard_ramps_gradually_and_holds_2000_rpm_floor() {
+        let mut st = ThermalGuardState::default();
+        // 95C triggers soft ramp starting at 2000 RPM (not 4900!)
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 95.0, 1500, 1000, 4900), Some(2000));
+        assert_eq!(st.phase, ThermalPhase::Ramping);
+        // Still hot -> steps +300 RPM
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 95.5, 2000, 1000, 4900), Some(2300));
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 93.5, 2300, 1000, 4900), Some(2600));
+        // Cooling between 86C and 93C -> holds 2600 RPM without overshooting
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 90.0, 2600, 1000, 4900), Some(2600));
+        // Reaches cool target (86C) -> settles into 2000 RPM equilibrium floor
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 86.0, 2600, 1000, 4900), Some(2000));
+        assert_eq!(st.phase, ThermalPhase::HoldingFloor);
+        // Stays on 2000 RPM floor while load continues around 78C
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 78.0, 2000, 1000, 4900), Some(2000));
+        // Drops to 70C -> workload done, returns to user profile
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "soft", 70.0, 2000, 1000, 4900), None);
+        assert_eq!(st.phase, ThermalPhase::Normal);
+    }
+
+    #[test]
+    fn thermal_guard_enforces_100c_emergency_with_hysteresis() {
+        let mut st = ThermalGuardState::default();
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "late", 100.0, 1800, 1000, 4900), Some(4900));
+        assert_eq!(st.phase, ThermalPhase::Emergency);
+        // Hysteresis keeps emergency above 95C
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "late", 96.0, 4900, 1000, 4900), Some(4900));
+        // Below 95C transitions smoothly to ramping down
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "late", 94.0, 4900, 1000, 4900), Some(4600));
+        assert_eq!(st.phase, ThermalPhase::Ramping);
+        // At 88C (late cool target) settles to 2000 RPM floor
+        assert_eq!(evaluate_thermal_guard(&mut st, true, "late", 88.0, 4600, 1000, 4900), Some(2000));
+        assert_eq!(st.phase, ThermalPhase::HoldingFloor);
+    }
+
+    #[test]
+    fn auto_switch_mode_enforces_single_exclusive_selection() {
+        let mut cfg = AppConfig {
+            ai_auto_cool: true,
+            stress_auto_cool: true,
+            auto_switch_mode: "invalid".into(),
+            thermal_guard_mode: "malicious".into(),
+            ..AppConfig::default()
+        };
+        sanitize_config(&mut cfg);
+        assert_eq!(cfg.auto_switch_mode, "stress");
+        assert!(!cfg.ai_auto_cool);
+        assert!(cfg.stress_auto_cool);
+        assert_eq!(cfg.thermal_guard_mode, "soft");
+    }
+
+    #[test]
+    fn thermal_guard_disabled_skips_soft_ramp_but_keeps_100c_emergency() {
+        let mut st = ThermalGuardState::default();
+        // Disabled: 96C does not trigger soft ramp
+        assert_eq!(evaluate_thermal_guard(&mut st, false, "soft", 96.0, 1500, 1000, 4900), None);
+        assert_eq!(st.phase, ThermalPhase::Normal);
+        // Mandatory 100C hard emergency still engages
+        assert_eq!(evaluate_thermal_guard(&mut st, false, "soft", 100.0, 1500, 1000, 4900), Some(4900));
+        assert_eq!(st.phase, ThermalPhase::Emergency);
+        // Below 95C returns cleanly to Normal without holding floor
+        assert_eq!(evaluate_thermal_guard(&mut st, false, "soft", 94.0, 4900, 1000, 4900), None);
+        assert_eq!(st.phase, ThermalPhase::Normal);
     }
 }

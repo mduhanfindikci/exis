@@ -294,6 +294,48 @@
       background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: var(--text-strong);
       user-select: text; -webkit-user-select: text;
     }
+
+    /* Collapsible Mode Accordion */
+    .acc-item {
+      border: 1px solid var(--border-soft); border-radius: 6px;
+      background: var(--panel-2); margin-bottom: 7px; overflow: hidden;
+    }
+    .acc-item.open { border-color: var(--border); }
+    .acc-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; cursor: pointer;
+    }
+    .acc-head:hover { filter: brightness(1.05); }
+    .acc-right { display: flex; align-items: center; gap: 6px; }
+    .acc-chev {
+      width: 12px; height: 12px; color: var(--muted);
+      transition: transform 0.16s ease; flex-shrink: 0;
+    }
+    .acc-item:not(.open) .acc-chev { transform: rotate(-90deg); }
+    .acc-body {
+      display: none; padding: 6px 10px 9px 30px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .acc-item.open .acc-body { display: block; }
+
+    .banner.info { border-color: rgba(10,132,255,0.42); background: rgba(10,132,255,0.12); }
+    .banner.amber { border-color: rgba(255,214,10,0.45); background: rgba(255,214,10,0.12); }
+    .seg-group {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+      background: var(--seg-bg); padding: 2px; border-radius: 6px;
+      border: 1px solid var(--border-soft); margin-top: 5px;
+    }
+    .seg-opt {
+      background: transparent; border: none; color: var(--muted);
+      padding: 5px 6px; border-radius: 4.5px; font-size: 11px; font-weight: 500;
+      cursor: pointer; text-align: center; white-space: nowrap;
+    }
+    .seg-opt:hover { color: var(--text-strong); }
+    .seg-opt.active {
+      background: var(--seg-active); color: var(--text-strong); font-weight: 600;
+      box-shadow: 0 0.5px 1.5px rgba(0,0,0,0.22);
+    }
+    .dimmed { opacity: 0.48; pointer-events: none; }
   </style>
 </head>
 <body>
@@ -364,23 +406,23 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="fanTitle">Fan & Soğutma</span>
-              <span class="muted" id="fanRange">-- / -- RPM</span>
+              <span class="muted" id="fanRange">-- — -- RPM</span>
             </div>
-            <div class="row">
+            <div class="row" style="padding:2px 0 4px">
               <div style="display:flex;align-items:center;gap:8px;min-width:0">
                 <svg class="ico-lg" style="color:var(--muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <circle cx="12" cy="12" r="2.2"/>
                   <path d="M12 9.8C12 6 15.5 3.5 17 5s-1 5-3 6M14.2 12c3.8 0 6.3 3.5 4.8 5s-5-1-6-3M12 14.2c0 3.8-3.5 6.3-5 4.8s1-5 3-6M9.8 12C6 12 3.5 8.5 5 7s5 1 6 3"/>
                 </svg>
                 <strong id="fanName">Exhaust</strong>
-                <span class="badge b-norm" id="fanModeBadge">Otomatik</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
                 <span style="font-size:14px;font-weight:600;color:var(--text-strong)" id="fanRpm">-- RPM</span>
-                <button class="btn btn-sm" onclick="openTab('fan')" data-i18n="btnCustom">Özel...</button>
               </div>
+              <span class="badge b-norm" id="fanModeBadge">Otomatik</span>
             </div>
-            <div class="bar-track"><div class="bar-fill" id="fanBar" style="width:0%"></div></div>
+            <div class="row" style="margin-top:4px;padding-top:5px;padding-bottom:0;border-top:1px solid var(--border-soft)">
+              <span class="muted"><span data-i18n="lblCockpitAutoSwitch">Otomatik Geçiş</span>: <strong style="color:var(--text-strong)" id="cockpitAutoSwitch">—</strong></span>
+              <span class="muted"><span data-i18n="lblCockpitThermal">Termal Koruma</span>: <strong style="color:var(--text-strong)" id="cockpitThermalGuard">—</strong></span>
+            </div>
           </div>
 
           <!-- AI ENGINES & CLEAN MEMORY -->
@@ -434,7 +476,7 @@
     <!-- 2. FAN KONTROLÜ -->
     <div id="pane-fan" class="pane">
       <div id="fanSafetyBanner" class="banner warn" style="display:none">
-        <div data-i18n-html="fanSafetyBannerHtml"><strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.</div>
+        <div id="fanSafetyBannerText"></div>
       </div>
 
       <div id="fanlessBanner" class="banner" style="display:none">
@@ -463,42 +505,58 @@
               </div>
             </div>
 
-            <div class="row">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-                <input type="radio" name="fanMode" value="fixed" id="fmFixed" />
-                <span data-i18n-html="fanModeFixedHtml"><strong>Sabit devir değeri</strong></span>
-              </label>
-              <div style="display:flex;align-items:center;gap:6px">
-                <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" style="width:78px" oninput="syncFixedFromNum()" aria-label="Fixed RPM" />
-                <span class="muted">RPM</span>
+            <div class="acc-item open" id="accFixed">
+              <div class="acc-head" onclick="setEditorMode('fixed')">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="event.stopPropagation()">
+                  <input type="radio" name="fanMode" value="fixed" id="fmFixed" onchange="setEditorMode('fixed')" />
+                  <span data-i18n-html="fanModeFixedHtml"><strong>Sabit devir değeri</strong></span>
+                </label>
+                <div class="acc-right">
+                  <span class="muted" id="fixedSummary">1500 RPM</span>
+                  <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                </div>
               </div>
-            </div>
-            <div style="padding:4px 0 8px 22px">
-              <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" oninput="syncFixedFromSlider()" aria-label="Fixed RPM Slider" />
-            </div>
-
-            <div class="row">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-                <input type="radio" name="fanMode" value="sensor" id="fmSensor" />
-                <span data-i18n-html="fanModeSensorHtml"><strong>Sensör-bazlı değer</strong></span>
-              </label>
-            </div>
-            <div style="padding:6px 0 4px 22px;display:flex;flex-direction:column;gap:7px">
-              <div class="row" style="padding:0">
-                <span class="muted" data-i18n="lblTrackSensor">Takip edilecek sensör:</span>
-                <select id="sensorTargetSelect" style="min-width:195px"></select>
-              </div>
-              <div class="row" style="padding:0">
-                <span class="muted" data-i18n="lblStartTemp">Hızlanmaya başlama (°C):</span>
-                <input type="number" id="sensorStartTemp" min="35" max="75" value="52" style="width:70px" />
-              </div>
-              <div class="row" style="padding:0">
-                <span class="muted" data-i18n="lblMaxTemp">Maksimum hız sıcaklığı (°C):</span>
-                <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" style="width:70px" />
+              <div class="acc-body">
+                <div class="row" style="padding:0 0 6px 0">
+                  <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" oninput="syncFixedFromSlider()" aria-label="Fixed RPM Slider" />
+                  <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+                    <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" style="width:74px" oninput="syncFixedFromNum()" aria-label="Fixed RPM" />
+                    <span class="muted">RPM</span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
+            <div class="acc-item" id="accSensor">
+              <div class="acc-head" onclick="setEditorMode('sensor')">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="event.stopPropagation()">
+                  <input type="radio" name="fanMode" value="sensor" id="fmSensor" onchange="setEditorMode('sensor')" />
+                  <span data-i18n-html="fanModeSensorHtml"><strong>Sensör-bazlı değer</strong></span>
+                </label>
+                <div class="acc-right">
+                  <span class="muted" id="sensorSummary">52–78°C</span>
+                  <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                </div>
+              </div>
+              <div class="acc-body">
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <div class="row" style="padding:0">
+                    <span class="muted" data-i18n="lblTrackSensor">Takip edilecek sensör:</span>
+                    <select id="sensorTargetSelect" style="min-width:190px"></select>
+                  </div>
+                  <div class="row" style="padding:0">
+                    <span class="muted" data-i18n="lblStartTemp">Hızlanmaya başlama (°C):</span>
+                    <input type="number" id="sensorStartTemp" min="35" max="75" value="52" style="width:70px" oninput="updateEditorSummaries()" />
+                  </div>
+                  <div class="row" style="padding:0">
+                    <span class="muted" data-i18n="lblMaxTemp">Maksimum hız sıcaklığı (°C):</span>
+                    <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" style="width:70px" oninput="updateEditorSummaries()" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
               <button class="btn primary" onclick="applyCustomFanNow()" data-i18n="btnApply">Uygula</button>
               <button class="btn" onclick="openPresetModal()" data-i18n="btnSaveAsProfile">Profil Olarak Kaydet...</button>
             </div>
@@ -507,26 +565,40 @@
 
           <div class="card">
             <div class="card-title">
-              <span data-i18n="autoCoolTitle">Otomatik Soğutma Tetikleyicileri</span>
+              <span data-i18n="autoCoolTitle">Otomatik Geçiş & Termal Koruma</span>
               <span class="badge b-off" id="aiBoostBadge">Pasif</span>
             </div>
-            <div class="row">
-              <div>
-                <strong data-i18n="autoCoolAiTitle">Yerel AI yükü algılandığında soğutmayı aç</strong>
-                <div class="muted" data-i18n="autoCoolAiDesc">Ollama, LM Studio, llama.cpp, Apple MLX veya ComfyUI aktif yük çalıştırdığında seçili profile geçer.</div>
+
+            <div>
+              <div class="row" style="padding:0">
+                <strong data-i18n="lblAutoRule">Otomatik Geçiş Kuralı</strong>
+                <span class="muted" data-i18n="lblSingleChoice">Tek seçim</span>
               </div>
-              <input type="checkbox" id="pAiAutoCool" onchange="persistFanAutomation()" />
-            </div>
-            <div class="row" style="margin-top:4px">
-              <div>
-                <strong data-i18n="autoCoolStressTitle">Yüksek sistem stresi / yük altında soğutmayı aç</strong>
-                <div class="muted" data-i18n="autoCoolStressDesc">CPU yükü %75'i veya çip sıcaklığı 70°C'yi geçtiğinde (render, derleme, oyun, AI) seçili profile geçer.</div>
+              <div class="seg-group" role="radiogroup" aria-label="Auto Switch Mode">
+                <button type="button" class="seg-opt" data-autoswitch="off" onclick="setAutoSwitchMode('off')" data-i18n="optAsOff">Kapalı</button>
+                <button type="button" class="seg-opt" data-autoswitch="ai" onclick="setAutoSwitchMode('ai')" data-i18n="optAsAi">Yerel AI Yükü</button>
+                <button type="button" class="seg-opt" data-autoswitch="stress" onclick="setAutoSwitchMode('stress')" data-i18n="optAsStress">Ağır Sistem Yükü</button>
               </div>
-              <input type="checkbox" id="pStressAutoCool" onchange="persistFanAutomation()" />
+              <div class="row" id="autoPresetRow" style="margin-top:6px;padding:0">
+                <span class="muted" data-i18n="autoCoolProfileLbl">Tetiklendiğinde kullanılacak profil:</span>
+                <select id="pAiCoolPreset" onchange="persistFanAutomation()"></select>
+              </div>
             </div>
-            <div class="row" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-soft)">
-              <span class="muted" data-i18n="autoCoolProfileLbl">Tetiklendiğinde kullanılacak profil:</span>
-              <select id="pAiCoolPreset" onchange="persistFanAutomation()"></select>
+
+            <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft)">
+              <div class="row" style="padding:0">
+                <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
+                  <input type="checkbox" id="pThermalGuardEnabled" onchange="toggleThermalGuard(this.checked)" />
+                  <strong data-i18n="lblThermalGuard">Termal Koruma Modu</strong>
+                </label>
+                <span class="muted" id="thermalGuardFloorLbl" data-i18n="lblGuardFloor">Denge: 2000 RPM</span>
+              </div>
+              <div class="seg-group" id="thermalGuardSeg" role="radiogroup" aria-label="Thermal Guard Mode">
+                <button type="button" class="seg-opt" data-tguard="soft" onclick="setThermalGuardMode('soft')" data-i18n="optTgSoft">Yumuşak (95°C)</button>
+                <button type="button" class="seg-opt" data-tguard="balanced" onclick="setThermalGuardMode('balanced')" data-i18n="optTgBalanced">Dengeli (90°C)</button>
+                <button type="button" class="seg-opt" data-tguard="late" onclick="setThermalGuardMode('late')" data-i18n="optTgLate">Geç (98°C)</button>
+              </div>
+              <div class="muted" id="thermalGuardDesc" style="margin-top:5px"></div>
             </div>
           </div>
         </div>
@@ -535,7 +607,7 @@
           <div class="card" style="flex:1">
             <div class="card-title">
               <span data-i18n="fanProfilesTitle">Fan Profilleri</span>
-              <span class="muted" data-i18n="fanProfilesHint">Tek tıkla geçiş</span>
+              <button class="btn btn-sm" onclick="resetFanDefaults()" data-i18n="btnResetDefaults">Varsayılana Sıfırla</button>
             </div>
             <div id="presetList"></div>
           </div>
@@ -547,7 +619,7 @@
             </div>
             <div class="muted" style="line-height:1.55" data-i18n-html="hwSafetyHtml">
               • Donanım minimum devrinin altına inilemez.<br/>
-              • Çip sıcaklığı <strong>88°C</strong> eşiğine ulaşırsa acil soğutma devreye girer.<br/>
+              • Seçili eşikte kademeli artış ve <strong>2000 RPM</strong> denge tabanı; <strong>100°C</strong> acil sınır kilitlidir.<br/>
               • Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.
             </div>
           </div>
@@ -786,7 +858,7 @@
       <div class="modal-box" style="font-size:11.5px;line-height:1.55" data-i18n-html="fanPermDetailsHtml">
         <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div>
         <div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
-        <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div>
+        <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır ve çıkışta Otomatik moda dönüş zorunludur.</div>
         <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
       </div>
       <div class="modal-actions">
@@ -854,13 +926,13 @@
         fanSafetyBannerHtml: '<strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.',
         fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda',
         fanReadOnlyDesc: 'Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.',
-        btnEnableFan: 'Etkinleştir...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', fanProfilesHint: 'Tek tıkla geçiş', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        btnEnableFan: 'Etkinleştir...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
         fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
         fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
         fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
         lblTrackSensor: 'Takip edilecek sensör:', lblStartTemp: 'Hızlanmaya başlama (°C):', lblMaxTemp: 'Maksimum hız sıcaklığı (°C):',
         btnApply: 'Uygula', btnSaveAsProfile: 'Profil Olarak Kaydet...',
-        autoCoolTitle: 'Otomatik Geçiş Kuralları',
+        autoCoolTitle: 'Otomatik Geçiş & Termal Koruma', lblAutoRule: 'Otomatik Geçiş Kuralı', lblSingleChoice: 'Tek seçim', optAsOff: 'Kapalı', optAsAi: 'Yerel AI Yükü', optAsStress: 'Ağır Sistem Yükü', lblThermalGuard: 'Termal Koruma Modu', lblGuardFloor: 'Denge: 2000 RPM', lblGuardOffShort: 'Kapalı', lblCockpitAutoSwitch: 'Otomatik Geçiş', lblCockpitThermal: 'Termal Koruma', tgDescOff: 'Yumuşak kademeli koruma kapalı. Yalnızca zorunlu 100°C acil donanım sınırı arka planda kilitli kalır.', optTgSoft: 'Yumuşak (95°C)', optTgBalanced: 'Dengeli (90°C)', optTgLate: 'Geç (98°C)', tgDescSoft: '95°C aşılınca kademeli (+300 RPM) yükselir, 86°C\'de 2000 RPM dengesinde kalır. 100°C acil sınır kilitlidir.', tgDescBalanced: '90°C aşılınca kademeli (+300 RPM) yükselir, 82°C\'de 2000 RPM dengesinde kalır. 100°C acil sınır kilitlidir.', tgDescLate: '98°C aşılınca kademeli (+300 RPM) yükselir, 88°C\'de 2000 RPM dengesinde kalır. 100°C acil sınır kilitlidir.', bannerRampingHtml: '<strong>Yumuşak Termal Koruma:</strong> Ortalama çip sıcaklığı eşiği aştığı için fan devri kademeli artırılıyor.', bannerHoldingHtml: '<strong>Termal Denge Aktif (2000 RPM):</strong> Çip hedef sıcaklığa indirildi; yük bitene kadar 2000 RPM tabanında tutuluyor.', bannerEmergencyHtml: '<strong>Acil Termal Koruma (100°C):</strong> Maksimum soğutma devrede; çip 95°C altına inince yumuşak kademeye geçer.',
         autoCoolAiTitle: 'Yerel AI yükü algılandığında soğutmayı aç',
         autoCoolAiDesc: 'Ollama, LM Studio, llama.cpp, Apple MLX veya ComfyUI aktif yük çalıştırdığında seçili profile geçer.',
         autoCoolStressTitle: 'Yüksek sistem stresi / yük altında soğutmayı aç',
@@ -870,7 +942,7 @@
         fanProfilesTitle: 'Fan Profilleri', btnCreateProfile: '+ Profil Oluştur', btnDelete: 'Sil', badgeActive: 'Aktif',
         presetAutoDesc: 'macOS otomatik eğrisi', presetFixedDesc: 'Sabit {rpm} RPM',
         hwSafetyTitle: 'Donanım Güvenliği', btnRemoveHelper: 'Yardımcıyı Kaldır',
-        hwSafetyHtml: '• Donanım minimum devrinin altına inilemez.<br/>• Çip sıcaklığı <strong>88°C</strong> eşiğine ulaşırsa acil soğutma devreye girer.<br/>• Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.',
+        hwSafetyHtml: '• Donanım minimum devrinin altına inilemez.<br/>• Seçili eşikte kademeli artış ve <strong>2000 RPM</strong> denge tabanı; <strong>100°C</strong> acil sınır kilitlidir.<br/>• Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.',
         tuningTitle: 'Ollama Bellek & Hız Optimizasyonu',
         lblFlashAttn: 'Flash Attention', descFlashAttn: 'Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM',
         lblKvCache: 'KV Cache Tipi', descKvCache: 'q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar',
@@ -913,7 +985,7 @@
         btnCancel: 'İptal', btnConfirmClean: 'Seçilenleri Kapat ve Temizle',
         fanPermTitle: 'Fan Kontrolü Yetki Bilgilendirmesi',
         fanPermDesc: 'macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:',
-        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
+        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
         btnDismiss: 'Vazgeç', btnAllowHelper: 'Anladım, İzin Ver',
         msgWaitAdmin: 'macOS yönetici izni bekleniyor...', msgHelperReady: 'Fan kontrolü etkinleştirildi. Artık şifresiz yönetebilirsiniz.',
         msgHelperErr: 'İptal edildi veya hata oluştu: {err}',
@@ -956,13 +1028,13 @@
         fanSafetyBannerHtml: '<strong>Safety Override Active:</strong> Chip reached 88°C threshold; emergency max cooling is engaged.',
         fanReadOnlyTitle: 'Fan Control in Read-Only Mode',
         fanReadOnlyDesc: 'To adjust RPM, a minimal local fan helper is installed once with administrator permission; no password needed afterward.',
-        btnEnableFan: 'Enable...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', fanProfilesHint: 'One-click switch', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        btnEnableFan: 'Enable...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
         fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
         fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
         fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
         lblTrackSensor: 'Sensor to track:', lblStartTemp: 'Ramp start temp (°C):', lblMaxTemp: 'Max speed temp (°C):',
         btnApply: 'Apply', btnSaveAsProfile: 'Save as Profile...',
-        autoCoolTitle: 'Auto-Switch Rules',
+        autoCoolTitle: 'Auto-Switch & Thermal Guard', lblAutoRule: 'Auto-Switch Rule', lblSingleChoice: 'Single choice', optAsOff: 'Off', optAsAi: 'Local AI Load', optAsStress: 'Heavy Load', lblThermalGuard: 'Thermal Guard Mode', lblGuardFloor: 'Floor: 2000 RPM', lblGuardOffShort: 'Off', lblCockpitAutoSwitch: 'Auto-Switch', lblCockpitThermal: 'Thermal Guard', tgDescOff: 'Soft thermal ramp is off. Only the mandatory 100°C emergency hardware lock remains active.', optTgSoft: 'Soft (95°C)', optTgBalanced: 'Balanced (90°C)', optTgLate: 'Late (98°C)', tgDescSoft: 'Ramps gently (+300 RPM) at 95°C, settles to 2000 RPM at 86°C. 100°C hard emergency is always locked.', tgDescBalanced: 'Ramps gently (+300 RPM) at 90°C, settles to 2000 RPM at 82°C. 100°C hard emergency is always locked.', tgDescLate: 'Ramps gently (+300 RPM) at 98°C, settles to 2000 RPM at 88°C. 100°C hard emergency is always locked.', bannerRampingHtml: '<strong>Soft Thermal Guard:</strong> Average chip temperature exceeded threshold; ramping fan speed gradually.', bannerHoldingHtml: '<strong>Thermal Equilibrium (2000 RPM):</strong> Chip cooled to target; holding 2000 RPM floor until load ends.', bannerEmergencyHtml: '<strong>Emergency Thermal Lock (100°C):</strong> Max cooling engaged; returns to soft control below 95°C.',
         autoCoolAiTitle: 'Enable cooling on local AI workload',
         autoCoolAiDesc: 'Switches to the selected profile when Ollama, LM Studio, llama.cpp, Apple MLX, or ComfyUI runs an active workload.',
         autoCoolStressTitle: 'Enable cooling under heavy system load',
@@ -972,7 +1044,7 @@
         fanProfilesTitle: 'Fan Profiles', btnCreateProfile: '+ New Profile', btnDelete: 'Delete', badgeActive: 'Active',
         presetAutoDesc: 'macOS automatic curve', presetFixedDesc: 'Fixed {rpm} RPM',
         hwSafetyTitle: 'Hardware Safety', btnRemoveHelper: 'Remove Helper',
-        hwSafetyHtml: '• Cannot drop below hardware minimum RPM.<br/>• Emergency cooling engages automatically at <strong>88°C</strong> chip temperature.<br/>• Fan control automatically restores to <strong>macOS Automatic</strong> on app exit.',
+        hwSafetyHtml: '• Cannot drop below hardware minimum RPM.<br/>• Gradual thermal ramp with a <strong>2000 RPM</strong> equilibrium floor; <strong>100°C</strong> hard emergency lock.<br/>• Fan control automatically restores to <strong>macOS Automatic</strong> on app exit.',
         tuningTitle: 'Ollama Memory & Speed Tuning',
         lblFlashAttn: 'Flash Attention', descFlashAttn: 'Faster long-context inference with lower VRAM overhead',
         lblKvCache: 'KV Cache Type', descKvCache: 'q8_0 saves ~35% KV cache memory with negligible quality loss',
@@ -1015,7 +1087,7 @@
         btnCancel: 'Cancel', btnConfirmClean: 'Quit Selected & Clean',
         fanPermTitle: 'Fan Control Permission Notice',
         fanPermDesc: 'Due to macOS security, modifying fan speed requires installing a minimal open-source helper once with administrator privileges:',
-        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces 88°C emergency override and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
+        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces soft thermal protection, 100°C emergency lock, and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
         btnDismiss: 'Cancel', btnAllowHelper: 'Understood, Authorize',
         msgWaitAdmin: 'Waiting for macOS administrator authorization...', msgHelperReady: 'Fan control enabled. No password required going forward.',
         msgHelperErr: 'Cancelled or error: {err}',
@@ -1211,7 +1283,7 @@
         const desc = p.mode === 'auto' ? t('presetAutoDesc')
           : p.mode === 'fixed' ? t('presetFixedDesc', { rpm: p.fixed_rpm })
           : `${p.sensor_name} (${p.start_temp}°C - ${p.max_temp}°C)`;
-        const delBtn = p.builtin ? '' : `<button class="btn danger btn-sm" onclick="event.stopPropagation();deletePreset('${esc(p.id)}')">${t('btnDelete')}</button>`;
+        const delBtn = p.id === 'auto' ? '' : `<button class="btn danger btn-sm" onclick="event.stopPropagation();deletePreset('${esc(p.id)}')">${t('btnDelete')}</button>`;
         return `<div class="preset-item ${isActive ? 'active' : ''}" onclick="selectPreset('${esc(p.id)}')">
           <div><strong>${esc(displayPresetName(p))}</strong><div class="muted">${esc(desc)}</div></div>
           <div style="display:flex;gap:6px;align-items:center">
@@ -1221,23 +1293,57 @@
         </div>`;
       }).join('');
 
-      document.getElementById('pAiCoolPreset').innerHTML = savedPresets.filter(p => p.mode !== 'auto').map(p =>
-        `<option value="${esc(p.id)}" ${p.id === cfg.ai_cool_preset_id ? 'selected' : ''}>${esc(displayPresetName(p))}</option>`
-      ).join('');
-      document.getElementById('pAiAutoCool').checked = !!cfg.ai_auto_cool;
-      document.getElementById('pStressAutoCool').checked = !!cfg.stress_auto_cool;
+      const nonAuto = savedPresets.filter(p => p.mode !== 'auto');
+      document.getElementById('pAiCoolPreset').innerHTML = nonAuto.length
+        ? nonAuto.map(p => `<option value="${esc(p.id)}" ${p.id === cfg.ai_cool_preset_id ? 'selected' : ''}>${esc(displayPresetName(p))}</option>`).join('')
+        : '<option value="">—</option>';
+      const asMode = cfg.auto_switch_mode || (cfg.stress_auto_cool ? 'stress' : cfg.ai_auto_cool ? 'ai' : 'off');
+      cfg.auto_switch_mode = asMode;
+      document.querySelectorAll('[data-autoswitch]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-autoswitch') === asMode);
+      });
+      document.getElementById('autoPresetRow')?.classList.toggle('dimmed', asMode === 'off');
+
+      const tgEnabled = cfg.thermal_guard_enabled !== false;
+      cfg.thermal_guard_enabled = tgEnabled;
+      const tgMode = cfg.thermal_guard_mode || 'soft';
+      cfg.thermal_guard_mode = tgMode;
+      const tgChk = document.getElementById('pThermalGuardEnabled');
+      if (tgChk) tgChk.checked = tgEnabled;
+      document.getElementById('thermalGuardSeg')?.classList.toggle('dimmed', !tgEnabled);
+      document.querySelectorAll('[data-tguard]').forEach(btn => {
+        btn.classList.toggle('active', tgEnabled && btn.getAttribute('data-tguard') === tgMode);
+      });
+      const tgFloorEl = document.getElementById('thermalGuardFloorLbl');
+      if (tgFloorEl) tgFloorEl.textContent = tgEnabled ? t('lblGuardFloor') : t('lblGuardOffShort');
+      const tgDescEl = document.getElementById('thermalGuardDesc');
+      if (tgDescEl) {
+        tgDescEl.textContent = !tgEnabled
+          ? t('tgDescOff')
+          : tgMode === 'balanced' ? t('tgDescBalanced') : tgMode === 'late' ? t('tgDescLate') : t('tgDescSoft');
+      }
+
+      const cpAs = document.getElementById('cockpitAutoSwitch');
+      if (cpAs) {
+        cpAs.textContent = asMode === 'ai' ? t('optAsAi') : asMode === 'stress' ? t('optAsStress') : t('optAsOff');
+      }
+      const cpTg = document.getElementById('cockpitThermalGuard');
+      if (cpTg) {
+        cpTg.textContent = !tgEnabled
+          ? t('lblGuardOffShort')
+          : tgMode === 'balanced' ? t('optTgBalanced') : tgMode === 'late' ? t('optTgLate') : t('optTgSoft');
+      }
 
       const cur = cfg.presets.find(p => p.id === cfg.active_preset_id) || cfg.presets[0];
       const customBadge = document.getElementById('customLiveBadge');
       if (customBadge) customBadge.style.display = (cur && cur.id === 'custom_live') ? 'inline-flex' : 'none';
       if (cur) {
         document.getElementById('fanModeBadge').textContent = displayPresetName(cur);
-        document.getElementById('fmSensor').checked = cur.mode === 'sensor';
-        document.getElementById('fmFixed').checked = cur.mode !== 'sensor';
         document.getElementById('fixedRpmSlider').value = cur.fixed_rpm;
         document.getElementById('fixedRpmNum').value = cur.fixed_rpm;
         document.getElementById('sensorStartTemp').value = cur.start_temp;
         document.getElementById('sensorMaxTemp').value = cur.max_temp;
+        setEditorMode(cur.mode === 'sensor' ? 'sensor' : 'fixed');
       }
     }
 
@@ -1315,31 +1421,38 @@
       document.getElementById('fanlessBanner').style.display = hasFans ? 'none' : 'flex';
       document.getElementById('fanHelperBanner').style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
       document.getElementById('btnRemoveHelper').style.display = (hasFans && s.fan_helper_ready) ? 'inline-flex' : 'none';
-      document.getElementById('fanSafetyBanner').style.display = (hasFans && s.fan_safety_override) ? 'flex' : 'none';
+      const sb = document.getElementById('fanSafetyBanner');
+      const sbText = document.getElementById('fanSafetyBannerText');
+      const tState = s.fan_thermal_state || (s.fan_safety_override ? 'emergency' : 'normal');
+      if (hasFans && tState !== 'normal') {
+        sb.style.display = 'flex';
+        sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
+        sbText.innerHTML = tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml');
+      } else {
+        sb.style.display = 'none';
+      }
 
       const boostBadge = document.getElementById('aiBoostBadge');
-      boostBadge.textContent = s.fan_ai_boost_active ? t('boostActive') : ((cfg?.ai_auto_cool || cfg?.stress_auto_cool) ? t('boostReady') : t('boostOff'));
+      const asArmed = cfg && cfg.auto_switch_mode && cfg.auto_switch_mode !== 'off';
+      boostBadge.textContent = s.fan_ai_boost_active ? t('boostActive') : (asArmed ? t('boostReady') : t('boostOff'));
       boostBadge.className = 'badge ' + (s.fan_ai_boost_active ? 'b-cool' : 'b-off');
 
       if (s.fans.length > 0) {
         const f = s.fans[0];
         document.getElementById('fanName').textContent = f.name;
         document.getElementById('fanRpm').textContent = `${f.current_rpm} RPM`;
-        document.getElementById('fanRange').textContent = `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`;
+        document.getElementById('fanRange').textContent = `${f.min_rpm} — ${f.max_rpm} RPM`;
         document.getElementById('fanEditorRange').textContent = `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`;
         document.getElementById('fixedRpmSlider').min = f.min_rpm;
         document.getElementById('fixedRpmSlider').max = f.max_rpm;
         document.getElementById('fixedRpmNum').min = f.min_rpm;
         document.getElementById('fixedRpmNum').max = f.max_rpm;
-        const pct = f.max_rpm > f.min_rpm ? ((f.current_rpm - f.min_rpm) / (f.max_rpm - f.min_rpm)) * 100 : 15;
-        document.getElementById('fanBar').style.width = Math.max(6, Math.min(100, pct)) + '%';
       } else {
         document.getElementById('fanName').textContent = t('fanlessShort');
         document.getElementById('fanModeBadge').textContent = t('fanlessBadge');
         document.getElementById('fanRpm').textContent = '0 RPM';
         document.getElementById('fanRange').textContent = t('fanlessBadge');
         document.getElementById('fanEditorRange').textContent = t('fanlessBadge');
-        document.getElementById('fanBar').style.width = '0%';
       }
 
       document.getElementById('unloadBtn').disabled = s.ollama_loaded.length === 0;
@@ -1493,13 +1606,32 @@
     async function unloadOllama() { await invoke('unload_ollama'); await refreshAll(); }
 
     // ---- FAN CONTROL ----
+    function updateEditorSummaries() {
+      const rpm = document.getElementById('fixedRpmNum')?.value || '1500';
+      const s = document.getElementById('sensorStartTemp')?.value || '52';
+      const m = document.getElementById('sensorMaxTemp')?.value || '78';
+      const fEl = document.getElementById('fixedSummary');
+      const sEl = document.getElementById('sensorSummary');
+      if (fEl) fEl.textContent = `${rpm} RPM`;
+      if (sEl) sEl.textContent = `${s}–${m}°C`;
+    }
+    function setEditorMode(mode) {
+      const isSensor = mode === 'sensor';
+      const fmS = document.getElementById('fmSensor');
+      const fmF = document.getElementById('fmFixed');
+      if (fmS) fmS.checked = isSensor;
+      if (fmF) fmF.checked = !isSensor;
+      document.getElementById('accFixed')?.classList.toggle('open', !isSensor);
+      document.getElementById('accSensor')?.classList.toggle('open', isSensor);
+      updateEditorSummaries();
+    }
     function syncFixedFromSlider() {
       document.getElementById('fixedRpmNum').value = document.getElementById('fixedRpmSlider').value;
-      document.getElementById('fmFixed').checked = true;
+      setEditorMode('fixed');
     }
     function syncFixedFromNum() {
       document.getElementById('fixedRpmSlider').value = document.getElementById('fixedRpmNum').value;
-      document.getElementById('fmFixed').checked = true;
+      setEditorMode('fixed');
     }
     async function disableFanHelper() { await invoke('uninstall_fan_helper'); await refreshAll(); }
     let fanMsgTimer = null;
@@ -1511,9 +1643,28 @@
     }
     async function selectPreset(id) {
       cfg.active_preset_id = id;
-      showFanMsg('');
       await invoke('save_config', { newCfg: cfg });
       renderPresetsUI();
+      if (id !== 'auto' && !lastSnap?.fan_helper_ready) {
+        showFanMsg(t('msgCustomNeedHelper'));
+      } else {
+        showFanMsg('');
+      }
+      setTimeout(refreshAll, 700);
+    }
+
+    async function resetFanDefaults() {
+      cfg.presets = [
+        { id: 'auto', name: 'Otomatik (macOS)', mode: 'auto', fixed_rpm: 1000, sensor_name: 'CPU Core Average', start_temp: 55, max_temp: 82, builtin: true },
+        { id: 'quiet', name: 'Sessiz (1500 RPM)', mode: 'fixed', fixed_rpm: 1500, sensor_name: 'CPU Core Average', start_temp: 55, max_temp: 82, builtin: true },
+        { id: 'ai_cool', name: 'Dengeli Eğri (52-78°C)', mode: 'sensor', fixed_rpm: 3000, sensor_name: 'CPU Core Average', start_temp: 52, max_temp: 78, builtin: true },
+        { id: 'max', name: 'Tam Patlama (Maksimum)', mode: 'fixed', fixed_rpm: 4900, sensor_name: 'CPU Core Average', start_temp: 50, max_temp: 75, builtin: true }
+      ];
+      cfg.active_preset_id = 'auto';
+      cfg.ai_cool_preset_id = 'ai_cool';
+      await invoke('save_config', { newCfg: cfg });
+      renderPresetsUI();
+      showFanMsg(t('msgResetDefaults'));
       setTimeout(refreshAll, 700);
     }
     async function deletePreset(id) {
@@ -1591,9 +1742,28 @@
       showFanMsg(t('msgProfileCreated', { name }));
       setTimeout(refreshAll, 700);
     }
+    async function setAutoSwitchMode(mode) {
+      cfg.auto_switch_mode = mode;
+      cfg.ai_auto_cool = mode === 'ai';
+      cfg.stress_auto_cool = mode === 'stress';
+      renderPresetsUI();
+      await invoke('save_config', { newCfg: cfg });
+      refreshAll();
+    }
+    async function toggleThermalGuard(enabled) {
+      cfg.thermal_guard_enabled = enabled;
+      renderPresetsUI();
+      await invoke('save_config', { newCfg: cfg });
+      refreshAll();
+    }
+    async function setThermalGuardMode(mode) {
+      cfg.thermal_guard_enabled = true;
+      cfg.thermal_guard_mode = mode;
+      renderPresetsUI();
+      await invoke('save_config', { newCfg: cfg });
+      refreshAll();
+    }
     async function persistFanAutomation() {
-      cfg.ai_auto_cool = document.getElementById('pAiAutoCool').checked;
-      cfg.stress_auto_cool = document.getElementById('pStressAutoCool').checked;
       cfg.ai_cool_preset_id = document.getElementById('pAiCoolPreset').value || 'ai_cool';
       await invoke('save_config', { newCfg: cfg });
       refreshAll();
