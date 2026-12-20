@@ -39,8 +39,21 @@ jobs:
           conf = json.loads(conf_path.read_text(encoding="utf-8"))
           csp = conf.get("app", {}).get("security", {}).get("csp")
           assert isinstance(csp, str) and len(csp.strip()) > 0, "CSP bos veya tanimsiz!"
-          for banned in ("unsafe-inline", "unsafe-eval", "*"):
-              assert banned not in csp, f"CSP icinde yasakli ifade: {banned}"
+          directives = {}
+          for part in csp.split(";"):
+              tokens = part.strip().split()
+              if tokens:
+                  directives[tokens[0]] = tokens[1:]
+
+          assert "'none'" in directives.get("default-src", []), "default-src 'none' zorunlu!"
+          assert "'none'" in directives.get("object-src", []), "object-src 'none' zorunlu!"
+          assert "'none'" in directives.get("frame-ancestors", []), "frame-ancestors 'none' zorunlu!"
+          assert directives.get("script-src") == ["'self'"], f"script-src yalnizca 'self' olmali: {directives.get('script-src')}"
+          assert directives.get("style-src") == ["'self'"], f"style-src yalnizca 'self' olmali: {directives.get('style-src')}"
+          for d_name, vals in directives.items():
+              for v in vals:
+                  assert "unsafe-eval" not in v, f"CSP icinde yasakli unsafe-eval ({d_name})"
+                  assert v != "*", f"CSP icinde wildcard (*) yasak ({d_name})"
 
           dist_rel = conf.get("build", {}).get("frontendDist", "../src")
           dist_dir = (conf_path.parent / dist_rel).resolve()
