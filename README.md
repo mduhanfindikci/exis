@@ -32,7 +32,7 @@ Measured on **Mac mini (Apple M4 · 16 GB)** under sustained heavy GPU/CPU load:
 
 ## Installation
 
-### Option 1: Homebrew (Recommended)
+### Option 1: Homebrew (Recommended — No Gatekeeper Prompt)
 
 ```bash
 brew tap mduhanfindikci/tap
@@ -40,15 +40,26 @@ brew trust mduhanfindikci/tap
 brew install --cask exis
 ```
 
+The Homebrew Cask verifies the release `SHA-256` checksum and clears the macOS quarantine flag automatically during installation.
+
 ### Option 2: Direct Download (`.dmg`)
 
 1. Download **`EXIS-v2.0.0-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases).
-2. Verify checksum (optional): `shasum -a 256 -c SHA256SUMS.txt`
+2. Verify integrity (recommended):
+   ```bash
+   shasum -a 256 -c SHA256SUMS.txt
+   ```
 3. Open the `.dmg` and drag **EXIS.app** to **Applications**.
 
-### macOS Gatekeeper Notice (Unsigned Open-Source Build)
+#### First Launch Notice (Unsigned Open-Source Build)
 
-EXIS is distributed without a paid Apple Developer notarization certificate. On first launch, right-click **EXIS.app -> Open -> Open**, or allow it under **System Settings -> Privacy & Security -> Open Anyway**.
+EXIS is distributed as a free, ad-hoc signed open-source build without a paid Apple Developer notarization certificate. If macOS displays **"EXIS" Not Opened** after a manual `.dmg` download, do **not** click *Move to Trash*; click **Done**, then allow it using either method:
+
+- **Terminal (fastest):**
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/EXIS.app
+  ```
+- **System Settings:** Open **System Settings -> Privacy & Security**, scroll to the **Security** section, and click **Open Anyway** next to EXIS.
 
 ## Build from Source
 
