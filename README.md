@@ -38,8 +38,8 @@ EXIS is distributed without a paid Apple Developer notarization certificate. On 
 ## Build from Source
 
 ```bash
-git clone https://github.com/mduhanfindikci/localai-guard.git
-cd localai-guard
+git clone https://github.com/mduhanfindikci/exis.git
+cd exis
 ./build-exis.sh
 ```
 
