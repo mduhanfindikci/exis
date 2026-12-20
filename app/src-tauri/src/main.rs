@@ -930,34 +930,80 @@ mod mac_hw {
 
 // ==================== FAN HELPER EXECUTION ====================
 
+static FAN_WATCHDOG: std::sync::OnceLock<Mutex<Option<std::process::Child>>> =
+    std::sync::OnceLock::new();
+
+fn watchdog_slot() -> &'static Mutex<Option<std::process::Child>> {
+    FAN_WATCHDOG.get_or_init(|| Mutex::new(None))
+}
+
 fn is_fan_helper_ready() -> bool {
     let p = Path::new(HELPER_INSTALL_PATH);
-    if !p.exists() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let parent_ok = p
             .parent()
-            .and_then(|d| fs::metadata(d).ok())
-            .map(|m| m.uid() == 0 && (m.mode() & 0o022) == 0)
+            .and_then(|d| fs::symlink_metadata(d).ok())
+            .map(|m| m.file_type().is_dir() && !m.file_type().is_symlink() && m.uid() == 0 && (m.mode() & 0o022) == 0)
             .unwrap_or(false);
         if !parent_ok {
             return false;
         }
-        if let Ok(meta) = fs::metadata(p) {
-            return meta.uid() == 0 && (meta.mode() & 0o4000) != 0 && (meta.mode() & 0o022) == 0;
+        if let Ok(meta) = fs::symlink_metadata(p) {
+            return meta.file_type().is_file()
+                && !meta.file_type().is_symlink()
+                && meta.uid() == 0
+                && (meta.mode() & 0o4000) != 0
+                && (meta.mode() & 0o022) == 0;
         }
     }
     false
+}
+
+fn ensure_fan_watchdog() {
+    if !is_fan_helper_ready() {
+        return;
+    }
+    if let Ok(mut guard) = watchdog_slot().lock() {
+        if let Some(child) = guard.as_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+        }
+        *guard = None;
+        let ppid = std::process::id().to_string();
+        if let Ok(child) = Command::new(HELPER_INSTALL_PATH)
+            .env_clear()
+            .args(["watch", &ppid])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            *guard = Some(child);
+        }
+    }
+}
+
+fn stop_fan_watchdog() {
+    if let Ok(mut guard) = watchdog_slot().lock() {
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 fn run_fan_helper(args: &[&str]) -> bool {
     if !is_fan_helper_ready() {
         return false;
     }
+    if matches!(args.first().copied(), Some("set")) {
+        ensure_fan_watchdog();
+    }
     Command::new(HELPER_INSTALL_PATH)
+        .env_clear()
         .args(args)
         .output()
         .map(|o| o.status.success())
@@ -966,12 +1012,15 @@ fn run_fan_helper(args: &[&str]) -> bool {
 
 fn apply_fan_auto_all() {
     if is_fan_helper_ready() {
-        let count = mac_hw::read_fans().len();
-        for i in 0..count {
-            let idx_str = i.to_string();
-            let _ = run_fan_helper(&["auto", &idx_str]);
+        if !run_fan_helper(&["auto-all"]) {
+            let count = mac_hw::read_fans().len();
+            for i in 0..count {
+                let idx_str = i.to_string();
+                let _ = run_fan_helper(&["auto", &idx_str]);
+            }
         }
     }
+    stop_fan_watchdog();
 }
 
 fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
@@ -1749,9 +1798,13 @@ fn install_fan_helper() -> Result<bool, String> {
 
     let src_sh = src_raw.replace('\'', "'\\''");
     let dst_dir = "/Library/Application Support/EXIS";
+    let tmp_path = format!("{}/.exis-fan-helper.tmp.$$", dst_dir);
     let shell_cmd = format!(
-        "mkdir -p '{}' && chown root:wheel '{}' && chmod 755 '{}' && cp '{}' '{}' && chown root:wheel '{}' && chmod 4755 '{}'",
-        dst_dir, dst_dir, dst_dir, src_sh, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH
+        "mkdir -p '{d}' && chown root:wheel '{d}' && chmod 755 '{d}' && rm -f '{t}' && cp '{s}' '{t}' && chown root:wheel '{t}' && chmod 4755 '{t}' && mv -f '{t}' '{h}'",
+        d = dst_dir,
+        t = tmp_path,
+        s = src_sh,
+        h = HELPER_INSTALL_PATH
     );
     let apple_script = format!(
         "do shell script \"{}\" with administrator privileges",
@@ -1774,7 +1827,8 @@ fn install_fan_helper() -> Result<bool, String> {
 #[tauri::command]
 fn uninstall_fan_helper() -> Result<bool, String> {
     apply_fan_auto_all();
-    let shell_cmd = format!("rm -f '{}'", HELPER_INSTALL_PATH);
+    stop_fan_watchdog();
+    let shell_cmd = format!("rm -f '{}' && rmdir '/Library/Application Support/EXIS' 2>/dev/null || true", HELPER_INSTALL_PATH);
     let apple_script = format!(
         "do shell script \"{}\" with administrator privileges",
         shell_cmd.replace('"', "\\\"")

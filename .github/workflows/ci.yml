@@ -10,22 +10,111 @@ jobs:
   rust-check:
     name: Test, Clippy & Build (Apple Silicon)
     runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: app/src-tauri
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "app/src-tauri -> target"
-      - name: Run unit tests
+
+      - name: 1. Run Rust unit tests
+        working-directory: app/src-tauri
         run: cargo test
-      - name: Strict clippy audit
+
+      - name: 2. Strict Clippy audit
+        working-directory: app/src-tauri
         run: cargo clippy --all-targets -- -D warnings
-      - name: Build release fan helper
-        run: cargo build --release --bin exis-fan-helper
-      - name: Check main app compilation
-        run: cargo check --release
+
+      - name: 3. Verify strict CSP & frontend assets
+        run: |
+          python3 - <<'EOF'
+          import json, subprocess
+          from pathlib import Path
+
+          conf_path = Path("app/src-tauri/tauri.conf.json")
+          conf = json.loads(conf_path.read_text(encoding="utf-8"))
+          csp = conf.get("app", {}).get("security", {}).get("csp")
+          assert isinstance(csp, str) and len(csp.strip()) > 0, "CSP bos veya tanimsiz!"
+          for banned in ("unsafe-inline", "unsafe-eval", "*"):
+              assert banned not in csp, f"CSP icinde yasakli ifade: {banned}"
+
+          dist_rel = conf.get("build", {}).get("frontendDist", "../src")
+          dist_dir = (conf_path.parent / dist_rel).resolve()
+          assert dist_dir.is_dir(), f"frontendDist bulunamadi: {dist_dir}"
+          assert (dist_dir / "index.html").is_file(), "index.html eksik!"
+
+          js_files = list(dist_dir.rglob("*.js"))
+          assert js_files, "Frontend JS dosyasi bulunamadi!"
+          for js in js_files:
+              subprocess.run(["node", "--check", str(js)], check=True)
+          print(f"OK: CSP siki ve {len(js_files)} JS dosyasi dogrulandi.")
+          EOF
+
+      - name: Cache Tauri CLI v2
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-v2-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Tauri CLI v2 (if not cached)
+        run: |
+          if ! command -v cargo-tauri >/dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+
+      - name: 4. Build full Apple Silicon .app & .dmg
+        run: ./build-exis.sh
+
+      - name: 5. Verify SHA-256, codesign, arm64 arch & embedded helper
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+
+          DMG_PATH="$(ls dist/EXIS-v*-AppleSilicon.dmg | head -n 1)"
+          MOUNT_DIR="/tmp/exis-ci-dmg"
+          mkdir -p "$MOUNT_DIR"
+          cleanup() {
+            hdiutil detach "$MOUNT_DIR" -force 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" "$DMG_PATH"
+          APP_BUNDLE="$MOUNT_DIR/EXIS.app"
+          test -d "$APP_BUNDLE"
+
+          plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+          EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_BUNDLE/Contents/Info.plist")"
+          EXEC_PATH="$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
+          lipo -archs "$EXEC_PATH" | grep -qw "arm64"
+
+          HELPER_PATH="$(find "$APP_BUNDLE" -type f -name 'exis-fan-helper' | head -n 1)"
+          test -n "$HELPER_PATH"
+          lipo -archs "$HELPER_PATH" | grep -qw "arm64"
+          echo "OK: Bundle, imza, arm64 mimari ve gomulu exis-fan-helper dogrulandi."
+
+          rm -rf /tmp/EXIS-smoke.app
+          cp -R "$APP_BUNDLE" /tmp/EXIS-smoke.app
+          xattr -dr com.apple.quarantine /tmp/EXIS-smoke.app 2>/dev/null || true
+
+      - name: 6. Clean macOS launch smoke test
+        run: |
+          set -euo pipefail
+          EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' /tmp/EXIS-smoke.app/Contents/Info.plist)"
+          /tmp/EXIS-smoke.app/Contents/MacOS/"$EXEC_NAME" > /tmp/exis-smoke.log 2>&1 &
+          APP_PID=$!
+          sleep 3
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "HATA: EXIS acilista coktu! Log:"
+            cat /tmp/exis-smoke.log || true
+            exit 1
+          fi
+          kill -TERM "$APP_PID" 2>/dev/null || true
+          sleep 1
+          kill -KILL "$APP_PID" 2>/dev/null || true
+          echo "OK: Temiz macOS acilis smoke testi basarili."
