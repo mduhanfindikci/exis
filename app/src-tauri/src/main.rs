@@ -1011,13 +1011,11 @@ fn run_fan_helper(args: &[&str]) -> bool {
 }
 
 fn apply_fan_auto_all() {
-    if is_fan_helper_ready() {
-        if !run_fan_helper(&["auto-all"]) {
-            let count = mac_hw::read_fans().len();
-            for i in 0..count {
-                let idx_str = i.to_string();
-                let _ = run_fan_helper(&["auto", &idx_str]);
-            }
+    if is_fan_helper_ready() && !run_fan_helper(&["auto-all"]) {
+        let count = mac_hw::read_fans().len();
+        for i in 0..count {
+            let idx_str = i.to_string();
+            let _ = run_fan_helper(&["auto", &idx_str]);
         }
     }
     stop_fan_watchdog();
