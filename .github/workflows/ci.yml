@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust-check:
+    name: Test, Clippy & Build (Apple Silicon)
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "app/src-tauri -> target"
+      - name: Run unit tests
+        run: cargo test
+      - name: Strict clippy audit
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build release fan helper
+        run: cargo build --release --bin exis-fan-helper
+      - name: Check main app compilation
+        run: cargo check --release

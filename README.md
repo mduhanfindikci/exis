@@ -1,5 +1,10 @@
 # EXIS
 
+[![CI](https://github.com/mduhanfindikci/exis/actions/workflows/ci.yml/badge.svg)](https://github.com/mduhanfindikci/exis/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mduhanfindikci/exis?color=0a84ff)](https://github.com/mduhanfindikci/exis/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple)](https://github.com/mduhanfindikci/exis/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 **Unified Memory, Thermal & Local AI Control Center for Apple Silicon Macs.**
 
 EXIS is a lightweight, native macOS menu bar application built with **Rust**, **Tauri v2**, and direct **AppleSMC / IOKit** hardware telemetry.
@@ -27,7 +32,17 @@ Measured on **Mac mini (Apple M4 · 16 GB)** under sustained heavy GPU/CPU load:
 
 ## Installation
 
-1. Download **`EXIS-v2.0.0-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](../../releases).
+### Option 1: Homebrew (Recommended)
+
+```bash
+brew tap mduhanfindikci/tap
+brew trust mduhanfindikci/tap
+brew install --cask exis
+```
+
+### Option 2: Direct Download (`.dmg`)
+
+1. Download **`EXIS-v2.0.0-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases).
 2. Verify checksum (optional): `shasum -a 256 -c SHA256SUMS.txt`
 3. Open the `.dmg` and drag **EXIS.app** to **Applications**.
 
@@ -43,8 +58,14 @@ cd exis
 ./build-exis.sh
 ```
 
-## Security & License
+## Security, Changelog & Contributing
 
-See [SECURITY.md](SECURITY.md) for the full threat model. Released under the [MIT License](LICENSE) (*"AS IS"*, without warranty).
+- Security architecture & vulnerability reporting: [SECURITY.md](SECURITY.md)
+- Release history: [CHANGELOG.md](CHANGELOG.md)
+- Contributing guidelines: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## License & Trademarks
+
+Released under the [MIT License](LICENSE) (*"AS IS"*, without warranty).
 
 *Apple, macOS, Mac, and Apple Silicon are trademarks of Apple Inc. EXIS is an independent open-source project.*

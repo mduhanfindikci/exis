@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a bug, sensor reading issue, or UI glitch in EXIS.
+labels: ["bug"]
+body:
+  - type: input
+    id: mac_model
+    attributes:
+      label: Mac Model & Chip
+      placeholder: e.g. Mac mini (M4, 16 GB) or MacBook Air (M2, 24 GB)
+    validations:
+      required: true
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version & EXIS Version
+      placeholder: e.g. macOS 15.x / EXIS v2.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and exact steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: debug_report
+    attributes:
+      label: Debug & Diagnostics Output (Optional)
+      description: Paste relevant output from EXIS -> Debug & Report (remove any personal info).

@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_DIR="$ROOT_DIR/v1-popover"
+APP_DIR="$ROOT_DIR/app"
 TAURI_DIR="$APP_DIR/src-tauri"
 DIST_DIR="$ROOT_DIR/dist"
-VERSION="2.0.0"
+VERSION="$(python3 -c 'import json; print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')"
 APP_NAME="EXIS.app"
 DMG_NAME="EXIS-v${VERSION}-AppleSilicon.dmg"
 
