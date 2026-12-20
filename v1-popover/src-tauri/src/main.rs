@@ -7,7 +7,7 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, System};
@@ -135,9 +135,7 @@ impl AppConfig {
             .ok()
             .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
             .unwrap_or_default();
-        if cfg.presets.is_empty() {
-            cfg.presets = default_presets();
-        }
+        sanitize_config(&mut cfg);
         cfg
     }
 
@@ -149,6 +147,49 @@ impl AppConfig {
         if let Ok(json) = serde_json::to_string_pretty(self) {
             let _ = fs::write(p, json);
         }
+    }
+}
+
+fn sanitize_config(cfg: &mut AppConfig) {
+    cfg.lang = if cfg.lang.eq_ignore_ascii_case("en") { "en".into() } else { "tr".into() };
+    cfg.refresh_secs = cfg.refresh_secs.clamp(2, 60);
+    cfg.swap_alert_gb = if cfg.swap_alert_gb.is_finite() {
+        cfg.swap_alert_gb.clamp(0.0, 64.0)
+    } else {
+        1.5
+    };
+    if cfg.presets.is_empty() {
+        cfg.presets = default_presets();
+    }
+    cfg.presets.truncate(20);
+    for p in &mut cfg.presets {
+        p.mode = match p.mode.as_str() {
+            "auto" | "fixed" | "sensor" => p.mode.clone(),
+            _ => "auto".into(),
+        };
+        p.fixed_rpm = p.fixed_rpm.clamp(800, 10000);
+        p.start_temp = if p.start_temp.is_finite() { p.start_temp.clamp(30.0, 80.0) } else { 52.0 };
+        let min_max = (p.start_temp + 5.0).min(87.0);
+        p.max_temp = if p.max_temp.is_finite() { p.max_temp.clamp(min_max, 87.0) } else { 78.0 };
+        if p.name.trim().is_empty() {
+            p.name = "Custom".into();
+        } else if p.name.chars().count() > 48 {
+            p.name = p.name.chars().take(48).collect();
+        }
+    }
+    if !cfg.presets.iter().any(|p| p.id == "auto") {
+        cfg.presets.insert(0, default_presets().remove(0));
+    }
+    if !cfg.presets.iter().any(|p| p.id == cfg.active_preset_id) {
+        cfg.active_preset_id = "auto".into();
+    }
+    if !cfg.presets.iter().any(|p| p.id == cfg.ai_cool_preset_id && p.mode != "auto") {
+        cfg.ai_cool_preset_id = cfg
+            .presets
+            .iter()
+            .find(|p| p.mode != "auto")
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| "ai_cool".into());
     }
 }
 
@@ -850,7 +891,7 @@ fn run_fan_helper(args: &[&str]) -> bool {
 
 fn apply_fan_auto_all() {
     if is_fan_helper_ready() {
-        let count = mac_hw::read_fans().len().max(1);
+        let count = mac_hw::read_fans().len();
         for i in 0..count {
             let idx_str = i.to_string();
             let _ = run_fan_helper(&["auto", &idx_str]);
@@ -986,7 +1027,7 @@ fn fetch_installed_models() -> Vec<InstalledModel> {
         .and_then(|b| serde_json::from_str::<OllamaTagsResponse>(&b).ok())
         .map(|r| r.models)
         .unwrap_or_default();
-    models.sort_by(|a, b| b.size.cmp(&a.size));
+    models.sort_by_key(|a| std::cmp::Reverse(a.size));
     models
 }
 
@@ -1048,14 +1089,18 @@ fn group_app_name(raw: &str) -> String {
     raw.into()
 }
 
-fn is_safely_closable_app(name: &str) -> bool {
+fn canonical_closable_app(name: &str) -> Option<&'static str> {
     const CLOSABLE: &[&str] = &[
         "Google Chrome", "Safari", "Arc", "Brave Browser", "Firefox",
         "Slack", "Discord", "Spotify", "Telegram", "WhatsApp",
         "Visual Studio Code", "Cursor", "Notion", "Figma",
         "Microsoft Teams", "Zoom", "Mail", "Messages", "Music", "Photos", "Preview",
     ];
-    CLOSABLE.iter().any(|a| a.eq_ignore_ascii_case(name))
+    CLOSABLE.iter().copied().find(|a| a.eq_ignore_ascii_case(name))
+}
+
+fn is_safely_closable_app(name: &str) -> bool {
+    canonical_closable_app(name).is_some()
 }
 
 fn quit_gui_app(app_name: &str) {
@@ -1192,7 +1237,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
     }
 
     let mut top_vec: Vec<(String, u64)> = proc_totals.into_iter().collect();
-    top_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    top_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
     top_vec.truncate(6);
     let top_procs = top_vec
         .into_iter()
@@ -1207,7 +1252,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
         .into_iter()
         .filter(|(_, m)| *m >= 50 * 1024 * 1024)
         .collect();
-    clean_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    clean_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
     let cleanable_apps = clean_vec
         .into_iter()
         .map(|(name, mem_bytes)| ProcessEntry { name, mem_bytes, can_close: true })
@@ -1230,7 +1275,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
         let detail = if active {
             loaded.iter().map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size))).collect::<Vec<_>>().join(", ")
         } else {
-            "Aktif · Beklemede".into()
+            if cfg.lang.eq_ignore_ascii_case("en") { "Active · Idle".into() } else { "Aktif · Beklemede".into() }
         };
         ollama_loaded = loaded;
         engines.push(ActiveEngine { name: "Ollama".into(), detail, active_workload: active });
@@ -1239,11 +1284,11 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
         let active = !lm_models.is_empty();
         engines.push(ActiveEngine {
             name: "LM Studio".into(),
-            detail: if active { lm_models.into_iter().take(2).collect::<Vec<_>>().join(", ") } else { "Port 1234 açık".into() },
+            detail: if active { lm_models.into_iter().take(2).collect::<Vec<_>>().join(", ") } else { if cfg.lang.eq_ignore_ascii_case("en") { "Port 1234 open".into() } else { "Port 1234 açık".into() } },
             active_workload: active,
         });
     } else if lm_studio_proc {
-        engines.push(ActiveEngine { name: "LM Studio".into(), detail: "Uygulama açık".into(), active_workload: false });
+        engines.push(ActiveEngine { name: "LM Studio".into(), detail: if cfg.lang.eq_ignore_ascii_case("en") { "App running".into() } else { "Uygulama açık".into() }, active_workload: false });
     }
     if llama_cpp_mem > 0 || ports.iter().any(|p| p.port == 8080 && p.open) {
         engines.push(ActiveEngine { name: "llama.cpp".into(), detail: if llama_cpp_mem > 0 { fmt_bytes_short(llama_cpp_mem) } else { "Port 8080".into() }, active_workload: true });
@@ -1328,9 +1373,9 @@ fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
     let unloaded_models = if unload_models { unload_ollama_impl() } else { 0 };
     let mut closed = Vec::new();
     for app in apps {
-        if is_safely_closable_app(&app) {
-            quit_gui_app(&app);
-            closed.push(app);
+        if let Some(canonical) = canonical_closable_app(&app) {
+            quit_gui_app(canonical);
+            closed.push(canonical.to_string());
         }
     }
 
@@ -1352,19 +1397,20 @@ fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
 
 #[tauri::command]
 fn get_snapshot(state: State<AppState>) -> SystemSnapshot {
-    let cfg = state.config.lock().unwrap().clone();
-    let safe = *state.safety_override.lock().unwrap();
-    let boost = *state.ai_boost_active.lock().unwrap();
+    let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let safe = *state.safety_override.lock().unwrap_or_else(|e| e.into_inner());
+    let boost = *state.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner());
     collect_snapshot(&cfg, safe, boost)
 }
 
 #[tauri::command]
 fn get_config(state: State<AppState>) -> AppConfig {
-    state.config.lock().unwrap().clone()
+    state.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[tauri::command]
-fn save_config(app: tauri::AppHandle, state: State<AppState>, new_cfg: AppConfig) {
+fn save_config(app: tauri::AppHandle, state: State<AppState>, mut new_cfg: AppConfig) {
+    sanitize_config(&mut new_cfg);
     new_cfg.save();
     #[cfg(target_os = "macos")]
     {
@@ -1375,7 +1421,7 @@ fn save_config(app: tauri::AppHandle, state: State<AppState>, new_cfg: AppConfig
         };
         let _ = app.set_activation_policy(policy);
     }
-    *state.config.lock().unwrap() = new_cfg.clone();
+    *state.config.lock().unwrap_or_else(|e| e.into_inner()) = new_cfg.clone();
     // Apply fan preset immediately on change
     thread::spawn(move || {
         let sensors = mac_hw::read_temp_sensors();
@@ -1388,32 +1434,47 @@ fn save_config(app: tauri::AppHandle, state: State<AppState>, new_cfg: AppConfig
 
 #[tauri::command]
 fn install_fan_helper() -> Result<bool, String> {
+    if mac_hw::read_fans().is_empty() {
+        return Err("Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into());
+    }
+
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .ok_or_else(|| "Uygulama dizini bulunamadı.".to_string())?;
+        .and_then(|d| fs::canonicalize(d).ok())
+        .ok_or_else(|| "Uygulama dizini doğrulanamadı.".to_string())?;
 
-    let candidates = [
-        exe_dir.join("localai-fan-helper"),
-        PathBuf::from("target/debug/localai-fan-helper"),
-        PathBuf::from("target/release/localai-fan-helper"),
-        PathBuf::from("src-tauri/target/debug/localai-fan-helper"),
-        PathBuf::from("src-tauri/target/release/localai-fan-helper"),
-    ];
-    let src = candidates
-        .iter()
-        .find(|p| p.exists())
-        .ok_or_else(|| "localai-fan-helper derlenmiş dosyası bulunamadı. Önce 'cargo build --bin localai-fan-helper' çalıştırın.".to_string())?;
+    let candidate = exe_dir.join("localai-fan-helper");
+    let meta = fs::symlink_metadata(&candidate).map_err(|_| {
+        "Paket içi localai-fan-helper dosyası bulunamadı. Önce 'cargo build --bin localai-fan-helper' çalıştırın."
+            .to_string()
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("Güvenlik ihlali: localai-fan-helper geçerli bir normal dosya değil.".into());
+    }
 
-    let src_str = src.to_string_lossy().replace('\'', "'\\''");
+    let src = fs::canonicalize(&candidate)
+        .map_err(|_| "localai-fan-helper dosya yolu doğrulanamadı.".to_string())?;
+    if !src.starts_with(&exe_dir) {
+        return Err("Güvenlik ihlali: yardımcı dosya uygulama paketi dışında.".into());
+    }
+
+    let src_raw = src
+        .to_str()
+        .ok_or_else(|| "Geçersiz UTF-8 dosya yolu.".to_string())?;
+    if src_raw.chars().any(|c| c.is_control()) {
+        return Err("Güvenlik ihlali: dosya yolunda geçersiz karakter algılandı.".into());
+    }
+
+    let src_sh = src_raw.replace('\'', "'\\''");
     let dst_dir = "/Library/Application Support/LocalAI Guard";
     let shell_cmd = format!(
         "mkdir -p '{}' && chown root:wheel '{}' && chmod 755 '{}' && cp '{}' '{}' && chown root:wheel '{}' && chmod 4755 '{}'",
-        dst_dir, dst_dir, dst_dir, src_str, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH
+        dst_dir, dst_dir, dst_dir, src_sh, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH
     );
     let apple_script = format!(
         "do shell script \"{}\" with administrator privileges",
-        shell_cmd.replace('"', "\\\"")
+        shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
     );
 
     let out = Command::new("osascript")
@@ -1459,14 +1520,117 @@ fn clean_memory(apps: Vec<String>, unload_models: bool) -> CleanResult {
 
 #[tauri::command]
 fn quit_single_app(app_name: String) {
-    if is_safely_closable_app(&app_name) {
-        quit_gui_app(&app_name);
+    if let Some(canonical) = canonical_closable_app(&app_name) {
+        quit_gui_app(canonical);
         thread::sleep(Duration::from_millis(1200));
+    }
+}
+
+fn current_uid() -> String {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "501".into())
+}
+
+fn find_ollama_launch_agent() -> Option<(String, PathBuf)> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = PathBuf::from(home).join("Library/LaunchAgents");
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("plist") {
+            continue;
+        }
+        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+        if !fname.contains("ollama") || fname.contains("localai-guard") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else { continue; };
+        let lc = content.to_lowercase();
+        if lc.contains("ollama") && lc.contains("serve") {
+            let plist_str = path.to_string_lossy().to_string();
+            let label = Command::new("/usr/libexec/PlistBuddy")
+                .args(["-c", "Print :Label", &plist_str])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("com.ollama.serve")
+                        .to_string()
+                });
+            return Some((label, path));
+        }
+    }
+    None
+}
+
+fn read_plist_env(plist: &Path, key: &str) -> String {
+    let cmd = format!("Print :EnvironmentVariables:{}", key);
+    let plist_str = plist.to_string_lossy().to_string();
+    Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", &cmd, &plist_str])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn write_plist_env(plist: &Path, key: &str, val: &str) {
+    let plist_str = plist.to_string_lossy().to_string();
+    let _ = Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", "Add :EnvironmentVariables dict", &plist_str])
+        .output();
+    let set_cmd = format!("Set :EnvironmentVariables:{} {}", key, val);
+    let ok = Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", &set_cmd, &plist_str])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !ok {
+        let add_cmd = format!("Add :EnvironmentVariables:{} string {}", key, val);
+        let _ = Command::new("/usr/libexec/PlistBuddy")
+            .args(["-c", &add_cmd, &plist_str])
+            .output();
     }
 }
 
 #[tauri::command]
 fn control_ollama(action: String) {
+    if let Some((label, plist)) = find_ollama_launch_agent() {
+        let domain = format!("gui/{}", current_uid());
+        let target = format!("{}/{}", domain, label);
+        let plist_str = plist.to_string_lossy().to_string();
+        match action.as_str() {
+            "start" => {
+                let _ = Command::new("launchctl").args(["bootstrap", &domain, &plist_str]).output();
+                let _ = Command::new("launchctl").args(["kickstart", &target]).output();
+            }
+            "stop" => {
+                let _ = Command::new("launchctl").args(["bootout", &domain, &plist_str]).output();
+                let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+                let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+            }
+            "restart" => {
+                let _ = Command::new("launchctl").args(["bootout", &domain, &plist_str]).output();
+                let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+                let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+                thread::sleep(Duration::from_millis(800));
+                let _ = Command::new("launchctl").args(["bootstrap", &domain, &plist_str]).output();
+            }
+            _ => {}
+        }
+        return;
+    }
+
     match action.as_str() {
         "start" => { let _ = Command::new("open").args(["-a", "Ollama"]).spawn(); }
         "stop" => {
@@ -1485,11 +1649,21 @@ fn control_ollama(action: String) {
 
 #[tauri::command]
 fn get_ollama_tuning() -> OllamaTuning {
-    let fa = read_launchctl_env("OLLAMA_FLASH_ATTENTION");
-    let kv = read_launchctl_env("OLLAMA_KV_CACHE_TYPE");
-    let ka = read_launchctl_env("OLLAMA_KEEP_ALIVE");
-    let ml = read_launchctl_env("OLLAMA_MAX_LOADED_MODELS");
-    let np = read_launchctl_env("OLLAMA_NUM_PARALLEL");
+    let custom_plist = find_ollama_launch_agent().map(|(_, p)| p);
+    let read_var = |key: &str| -> String {
+        if let Some(ref p) = custom_plist {
+            let v = read_plist_env(p, key);
+            if !v.is_empty() {
+                return v;
+            }
+        }
+        read_launchctl_env(key)
+    };
+    let fa = read_var("OLLAMA_FLASH_ATTENTION");
+    let kv = read_var("OLLAMA_KV_CACHE_TYPE");
+    let ka = read_var("OLLAMA_KEEP_ALIVE");
+    let ml = read_var("OLLAMA_MAX_LOADED_MODELS");
+    let np = read_var("OLLAMA_NUM_PARALLEL");
     OllamaTuning {
         flash_attention: fa == "1" || fa.eq_ignore_ascii_case("true"),
         kv_cache_type: if kv.is_empty() { "f16".into() } else { kv },
@@ -1499,14 +1673,51 @@ fn get_ollama_tuning() -> OllamaTuning {
     }
 }
 
+fn sanitize_ollama_tuning(tuning: &OllamaTuning) -> OllamaTuning {
+    let kv_cache_type = match tuning.kv_cache_type.as_str() {
+        "f16" | "q8_0" | "q4_0" => tuning.kv_cache_type.clone(),
+        _ => "f16".into(),
+    };
+    let keep_alive = match tuning.keep_alive.as_str() {
+        "0" | "5m" | "15m" | "30m" => tuning.keep_alive.clone(),
+        _ => "5m".into(),
+    };
+    let max_loaded_models = match tuning.max_loaded_models.as_str() {
+        "1" | "2" | "3" => tuning.max_loaded_models.clone(),
+        _ => "1".into(),
+    };
+    let num_parallel = match tuning.num_parallel.as_str() {
+        "1" | "2" | "4" => tuning.num_parallel.clone(),
+        _ => "1".into(),
+    };
+    OllamaTuning {
+        flash_attention: tuning.flash_attention,
+        kv_cache_type,
+        keep_alive,
+        max_loaded_models,
+        num_parallel,
+    }
+}
+
 #[tauri::command]
 fn set_ollama_tuning(tuning: OllamaTuning, restart_ollama: bool) -> OllamaTuning {
-    let fa_val = if tuning.flash_attention { "1" } else { "0" };
-    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_FLASH_ATTENTION", fa_val]).output();
-    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_KV_CACHE_TYPE", &tuning.kv_cache_type]).output();
-    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_KEEP_ALIVE", &tuning.keep_alive]).output();
-    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_MAX_LOADED_MODELS", &tuning.max_loaded_models]).output();
-    let _ = Command::new("launchctl").args(["setenv", "OLLAMA_NUM_PARALLEL", &tuning.num_parallel]).output();
+    let safe = sanitize_ollama_tuning(&tuning);
+    let fa_val = if safe.flash_attention { "1" } else { "0" };
+    let pairs = [
+        ("OLLAMA_FLASH_ATTENTION", fa_val),
+        ("OLLAMA_KV_CACHE_TYPE", safe.kv_cache_type.as_str()),
+        ("OLLAMA_KEEP_ALIVE", safe.keep_alive.as_str()),
+        ("OLLAMA_MAX_LOADED_MODELS", safe.max_loaded_models.as_str()),
+        ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
+    ];
+    for (k, v) in pairs {
+        let _ = Command::new("launchctl").args(["setenv", k, v]).output();
+    }
+    if let Some((_, plist)) = find_ollama_launch_agent() {
+        for (k, v) in pairs {
+            write_plist_env(&plist, k, v);
+        }
+    }
     if restart_ollama { control_ollama("restart".into()); }
     get_ollama_tuning()
 }
@@ -1579,20 +1790,21 @@ fn main() {
                 app.set_activation_policy(policy);
             }
 
-            // Clean Native Right-Click Tray Menu (Zero cheesy emojis)
-            let show_i = MenuItem::with_id(app, "show", "LocalAI Guard'ı Göster / Gizle", true, None::<&str>)?;
+            // Clean Native Right-Click Tray Menu (EN/TR)
+            let is_en = initial_cfg.lang.eq_ignore_ascii_case("en");
+            let show_i = MenuItem::with_id(app, "show", if is_en { "Show / Hide LocalAI Guard" } else { "LocalAI Guard'ı Göster / Gizle" }, true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
-            let fan_auto = MenuItem::with_id(app, "fan_auto", "Fan: Otomatik (macOS)", true, None::<&str>)?;
-            let fan_ai = MenuItem::with_id(app, "fan_ai", "Fan: AI Soğutma", true, None::<&str>)?;
-            let fan_max = MenuItem::with_id(app, "fan_max", "Fan: Tam Patlama", true, None::<&str>)?;
+            let fan_auto = MenuItem::with_id(app, "fan_auto", if is_en { "Fan: Automatic (macOS)" } else { "Fan: Otomatik (macOS)" }, true, None::<&str>)?;
+            let fan_ai = MenuItem::with_id(app, "fan_ai", if is_en { "Fan: AI Cooling" } else { "Fan: AI Soğutma" }, true, None::<&str>)?;
+            let fan_max = MenuItem::with_id(app, "fan_max", if is_en { "Fan: Full Blast" } else { "Fan: Tam Patlama" }, true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let clean_i = MenuItem::with_id(app, "clean", "Belleği Temizle (Arka Plan + AI)", true, None::<&str>)?;
-            let unload_i = MenuItem::with_id(app, "unload", "Aktif AI Modellerini Bellekten Temizle", true, None::<&str>)?;
+            let clean_i = MenuItem::with_id(app, "clean", if is_en { "Clean Memory (Background + AI)" } else { "Belleği Temizle (Arka Plan + AI)" }, true, None::<&str>)?;
+            let unload_i = MenuItem::with_id(app, "unload", if is_en { "Unload Active AI Models" } else { "Aktif AI Modellerini Bellekten Temizle" }, true, None::<&str>)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
-            let prefs_i = MenuItem::with_id(app, "prefs", "Tercihler...", true, None::<&str>)?;
-            let act_i = MenuItem::with_id(app, "activity", "Etkinlik Monitörü", true, None::<&str>)?;
+            let prefs_i = MenuItem::with_id(app, "prefs", if is_en { "Preferences..." } else { "Tercihler..." }, true, None::<&str>)?;
+            let act_i = MenuItem::with_id(app, "activity", if is_en { "Activity Monitor" } else { "Etkinlik Monitörü" }, true, None::<&str>)?;
             let sep4 = PredefinedMenuItem::separator(app)?;
-            let quit_i = MenuItem::with_id(app, "quit", "LocalAI Guard'ı Kapat", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", if is_en { "Quit LocalAI Guard" } else { "LocalAI Guard'ı Kapat" }, true, None::<&str>)?;
 
             let tray_menu = Menu::with_items(
                 app,
@@ -1613,7 +1825,7 @@ fn main() {
                     let set_preset = |pid: &str| {
                         let state = app.state::<AppState>();
                         let cfg = {
-                            let mut g = state.config.lock().unwrap();
+                            let mut g = state.config.lock().unwrap_or_else(|e| e.into_inner());
                             g.active_preset_id = pid.to_string();
                             g.save();
                             g.clone()
@@ -1644,7 +1856,7 @@ fn main() {
                         "clean" => {
                             let handle = app.clone();
                             thread::spawn(move || {
-                                let cfg = handle.state::<AppState>().config.lock().unwrap().clone();
+                                let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                                 let snap = collect_snapshot(&cfg, false, false);
                                 let names: Vec<String> = snap.cleanable_apps.into_iter().map(|a| a.name).collect();
                                 let _ = clean_memory_impl(names, true);
@@ -1708,7 +1920,7 @@ fn main() {
             thread::spawn(move || {
                 let mut sys = System::new();
                 loop {
-                    let cfg = handle.state::<AppState>().config.lock().unwrap().clone();
+                    let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     sys.refresh_memory();
                     sys.refresh_cpu_usage();
                     let total = sys.total_memory();
@@ -1728,8 +1940,8 @@ fn main() {
                     let (safety, boost) = apply_fan_preset_tick(&cfg, &sensors, &fans, has_active_ai, high_stress);
                     {
                         let st = handle.state::<AppState>();
-                        *st.safety_override.lock().unwrap() = safety;
-                        *st.ai_boost_active.lock().unwrap() = boost;
+                        *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
+                        *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
                     }
 
                     let cpu_temp = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
@@ -1748,4 +1960,64 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running LocalAI Guard");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ollama_tuning_rejects_untrusted_values() {
+        let dirty = OllamaTuning {
+            flash_attention: true,
+            kv_cache_type: "q8_0; rm -rf /".into(),
+            keep_alive: "999h".into(),
+            max_loaded_models: "99".into(),
+            num_parallel: "-1".into(),
+        };
+        let clean = sanitize_ollama_tuning(&dirty);
+        assert!(clean.flash_attention);
+        assert_eq!(clean.kv_cache_type, "f16");
+        assert_eq!(clean.keep_alive, "5m");
+        assert_eq!(clean.max_loaded_models, "1");
+        assert_eq!(clean.num_parallel, "1");
+    }
+
+    #[test]
+    fn closable_app_returns_canonical_allowlisted_name_only() {
+        assert_eq!(canonical_closable_app("google chrome"), Some("Google Chrome"));
+        assert_eq!(canonical_closable_app("Safari\" to do shell script"), None);
+        assert_eq!(canonical_closable_app("Finder"), None);
+    }
+
+    #[test]
+    fn config_sanitization_clamps_bounds_and_keeps_auto_preset() {
+        let mut cfg = AppConfig {
+            lang: "de".into(),
+            refresh_secs: 0,
+            swap_alert_gb: f64::NAN,
+            presets: vec![FanPreset {
+                id: "bad".into(),
+                name: "".into(),
+                mode: "shell".into(),
+                fixed_rpm: 10,
+                sensor_name: "CPU Core Average".into(),
+                start_temp: 95.0,
+                max_temp: 20.0,
+                builtin: false,
+            }],
+            active_preset_id: "nonexistent".into(),
+            ..AppConfig::default()
+        };
+        sanitize_config(&mut cfg);
+        assert_eq!(cfg.lang, "tr");
+        assert_eq!(cfg.refresh_secs, 2);
+        assert_eq!(cfg.swap_alert_gb, 1.5);
+        assert_eq!(cfg.active_preset_id, "auto");
+        assert!(cfg.presets.iter().any(|p| p.id == "auto"));
+        let bad = cfg.presets.iter().find(|p| p.id == "bad").unwrap();
+        assert_eq!(bad.mode, "auto");
+        assert_eq!(bad.fixed_rpm, 800);
+        assert!(bad.max_temp >= bad.start_temp + 5.0);
+    }
 }

@@ -109,29 +109,33 @@
 
     /* Native macOS Unified Toolbar */
     .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 8px 14px; background: var(--toolbar); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 12px; background: var(--toolbar); border-bottom: 1px solid var(--border);
     }
-    .brand-wrap { display: flex; align-items: center; gap: 7px; }
+    .brand-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; flex-shrink: 0; }
     .brand-logo {
       width: 20px; height: 20px; border-radius: 5px;
       background: var(--panel-2); border: 1px solid var(--border);
       display: flex; align-items: center; justify-content: center; color: var(--text);
+      flex-shrink: 0;
     }
-    .brand { font-size: 13px; font-weight: 600; color: var(--text-strong); letter-spacing: -0.1px; }
+    .brand { font-size: 13px; font-weight: 600; color: var(--text-strong); letter-spacing: -0.1px; white-space: nowrap; }
     .chip-pill {
-      font-size: 11px; color: var(--muted); background: var(--panel-2);
-      border: 1px solid var(--border-soft); padding: 1px 7px; border-radius: 4px;
+      font-size: 10.5px; color: var(--muted); background: var(--panel-2);
+      border: 1px solid var(--border-soft); padding: 1px 6px; border-radius: 4px;
+      white-space: nowrap;
     }
 
     /* Native macOS Segmented Control */
     .nav {
       display: flex; gap: 1px; background: var(--seg-bg); padding: 2px;
       border-radius: 6px; border: 1px solid var(--border-soft);
+      flex-shrink: 0;
     }
     .nav-btn {
       background: transparent; border: none; color: var(--muted);
-      padding: 4px 10px; border-radius: 5px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+      padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 500;
+      cursor: pointer; white-space: nowrap;
     }
     .nav-btn:hover { color: var(--text-strong); }
     .nav-btn.active {
@@ -158,8 +162,18 @@
     .muted { color: var(--muted); font-size: 11px; }
 
     /* Hero Metrics */
-    .hero-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 9px; }
-    .big-num { font-size: 22px; font-weight: 600; line-height: 1.1; letter-spacing: -0.3px; color: var(--text-strong); }
+    .hero-grid { display: grid; grid-template-columns: 1.38fr 1fr; gap: 9px; }
+    .ram-hero-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .big-num { font-size: 22px; font-weight: 600; line-height: 1.1; letter-spacing: -0.3px; color: var(--text-strong); white-space: nowrap; }
+    .ram-detail-stack {
+      display: flex; flex-direction: column; align-items: flex-end; text-align: right;
+      line-height: 1.25; min-width: 0;
+    }
+    .ram-detail-main { font-size: 11px; font-weight: 500; color: var(--text); white-space: nowrap; }
+    .ram-detail-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+
     .temp-box { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; height: 100%; padding: 2px 0; }
     .temp-num { font-size: 27px; font-weight: 600; line-height: 1.05; letter-spacing: -0.4px; color: var(--text-strong); }
     .temp-state { margin-top: 5px; padding: 1px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
@@ -172,7 +186,7 @@
     .b-hot  { background: rgba(255,69,58,0.15); color: var(--red); border: 1px solid rgba(255,69,58,0.3); }
     .b-off  { background: var(--panel-2); color: var(--muted); }
 
-    svg.chart { width: 100%; height: 44px; display: block; margin-top: 5px; }
+    svg.chart { width: 100%; height: 44px; display: block; margin-top: 6px; }
     .bar-track { width: 100%; height: 5px; background: var(--seg-bg); border-radius: 3px; overflow: hidden; margin-top: 6px; border: 1px solid var(--border-soft); }
     .bar-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
 
@@ -199,7 +213,7 @@
     /* Native macOS Controls */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-      padding: 4.5px 11px; border-radius: 5px;
+      padding: 4.5px 11px; border-radius: 5px; white-space: nowrap;
       border: 1px solid var(--border);
       background: var(--btn-bg); color: var(--text-strong); font-weight: 500; font-size: 12px; cursor: pointer;
       box-shadow: 0 0.5px 1px rgba(0,0,0,0.18);
@@ -253,8 +267,8 @@
 
     /* Native macOS Footer Bar */
     .bottombar {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 7px 14px; background: var(--toolbar); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 12px; background: var(--toolbar); border-top: 1px solid var(--border);
     }
     .live-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 6px; }
 
@@ -295,13 +309,13 @@
       <span class="brand">LocalAI Guard</span>
       <span class="chip-pill" id="chipPill">Apple Silicon</span>
     </div>
-    <div class="nav" role="tablist" aria-label="Ana Sekmeler">
-      <button class="nav-btn active" role="tab" data-tab="cockpit" onclick="openTab('cockpit')" id="tCockpit">Kokpit</button>
-      <button class="nav-btn" role="tab" data-tab="fan" onclick="openTab('fan')" id="tFan">Fan Kontrolü</button>
-      <button class="nav-btn" role="tab" data-tab="models" onclick="openTab('models')" id="tModels">Modeller</button>
-      <button class="nav-btn" role="tab" data-tab="tuning" onclick="openTab('tuning')" id="tTuning">AI Ayarları</button>
-      <button class="nav-btn" role="tab" data-tab="debug" onclick="openTab('debug')" id="tDebug">Debug & Rapor</button>
-      <button class="nav-btn" role="tab" data-tab="prefs" onclick="openTab('prefs')" id="tPrefs">Tercihler</button>
+    <div class="nav" role="tablist" aria-label="Main Tabs">
+      <button class="nav-btn active" role="tab" data-tab="cockpit" onclick="openTab('cockpit')" id="tCockpit" data-i18n="tCockpit">Kokpit</button>
+      <button class="nav-btn" role="tab" data-tab="fan" onclick="openTab('fan')" id="tFan" data-i18n="tFan">Fan Kontrolü</button>
+      <button class="nav-btn" role="tab" data-tab="models" onclick="openTab('models')" id="tModels" data-i18n="tModels">Modeller</button>
+      <button class="nav-btn" role="tab" data-tab="tuning" onclick="openTab('tuning')" id="tTuning" data-i18n="tTuning">AI Ayarları</button>
+      <button class="nav-btn" role="tab" data-tab="debug" onclick="openTab('debug')" id="tDebug" data-i18n="tDebug">Debug & Rapor</button>
+      <button class="nav-btn" role="tab" data-tab="prefs" onclick="openTab('prefs')" id="tPrefs" data-i18n="tPrefs">Tercihler</button>
     </div>
   </div>
 
@@ -317,9 +331,12 @@
                 <span data-i18n="ramTitle">Birleşik Bellek (RAM)</span>
                 <span class="badge b-cool" id="pressureBadge">Normal</span>
               </div>
-              <div style="display:flex;align-items:baseline;justify-content:space-between">
+              <div class="ram-hero-row">
                 <div class="big-num" id="ramPct">--%</div>
-                <div class="muted" id="ramDetail">-- / -- GB</div>
+                <div class="ram-detail-stack">
+                  <div class="ram-detail-main" id="ramDetail">-- / -- GB</div>
+                  <div class="ram-detail-sub" id="ramFreeDetail">--</div>
+                </div>
               </div>
               <svg class="chart" id="ramChart" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
               <div class="row" style="margin-top:4px;padding-bottom:0">
@@ -337,7 +354,7 @@
               <div class="temp-box">
                 <div class="temp-num" id="bigTemp">--°C</div>
                 <div class="temp-state b-cool" id="tempState">Serin</div>
-                <div class="muted" style="margin-top:7px" id="ssdMini">SSD Boş: -- GB</div>
+                <div class="muted" style="margin-top:7px" id="ssdMini">SSD: -- GB</div>
               </div>
             </div>
           </div>
@@ -349,7 +366,7 @@
               <span class="muted" id="fanRange">-- / -- RPM</span>
             </div>
             <div class="row">
-              <div style="display:flex;align-items:center;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0">
                 <svg class="ico-lg" style="color:var(--muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <circle cx="12" cy="12" r="2.2"/>
                   <path d="M12 9.8C12 6 15.5 3.5 17 5s-1 5-3 6M14.2 12c3.8 0 6.3 3.5 4.8 5s-5-1-6-3M12 14.2c0 3.8-3.5 6.3-5 4.8s1-5 3-6M9.8 12C6 12 3.5 8.5 5 7s5 1 6 3"/>
@@ -357,9 +374,9 @@
                 <strong id="fanName">Exhaust</strong>
                 <span class="badge b-norm" id="fanModeBadge">Otomatik</span>
               </div>
-              <div style="display:flex;align-items:center;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
                 <span style="font-size:14px;font-weight:600;color:var(--text-strong)" id="fanRpm">-- RPM</span>
-                <button class="btn btn-sm" onclick="openTab('fan')">Özel...</button>
+                <button class="btn btn-sm" onclick="openTab('fan')" data-i18n="btnCustom">Özel...</button>
               </div>
             </div>
             <div class="bar-track"><div class="bar-fill" id="fanBar" style="width:0%"></div></div>
@@ -370,11 +387,11 @@
             <div class="card-title">
               <span data-i18n="enginesTitle">Yerel AI Motorları & Bellek Yönetimi</span>
               <div style="display:flex;gap:6px">
-                <button class="btn btn-sm" id="unloadBtn" onclick="unloadOllama()">AI Modelini Temizle</button>
-                <button class="btn primary btn-sm" id="cleanMemBtn" onclick="openCleanModal()">Belleği Temizle</button>
+                <button class="btn btn-sm" id="unloadBtn" onclick="unloadOllama()" data-i18n="btnUnload">AI Modelini Temizle</button>
+                <button class="btn primary btn-sm" id="cleanMemBtn" onclick="openCleanModal()" data-i18n="btnCleanMem">Belleği Temizle</button>
               </div>
             </div>
-            <div id="enginesList" class="muted">Taranıyor...</div>
+            <div id="enginesList" class="muted" data-i18n="scanning">Taranıyor...</div>
             <div class="muted" id="cleanFeedback" style="margin-top:6px"></div>
           </div>
 
@@ -393,7 +410,7 @@
           <div class="card sensor-card">
             <div class="card-title">
               <span data-i18n="sensorsTitle">Sıcaklık Sensörleri</span>
-              <span class="muted" id="sensorCount">0 sensör</span>
+              <span class="muted" id="sensorCount">0</span>
             </div>
             <div class="sensor-table-wrap">
               <table>
@@ -404,7 +421,7 @@
                   </tr>
                 </thead>
                 <tbody id="sensorBody">
-                  <tr><td colspan="2" class="muted" style="padding:12px">Sensörler okunuyor...</td></tr>
+                  <tr><td colspan="2" class="muted" style="padding:12px" data-i18n="readingSensors">Sensörler okunuyor...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -416,95 +433,98 @@
     <!-- 2. FAN KONTROLÜ -->
     <div id="pane-fan" class="pane">
       <div id="fanSafetyBanner" class="banner warn" style="display:none">
-        <div><strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.</div>
+        <div data-i18n-html="fanSafetyBannerHtml"><strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.</div>
+      </div>
+
+      <div id="fanlessBanner" class="banner" style="display:none">
+        <div>
+          <strong data-i18n="fanlessTitle">Fansız Mac Modeli (Pasif Soğutma)</strong>
+          <div class="muted" data-i18n="fanlessDesc">Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.</div>
+        </div>
       </div>
 
       <div id="fanHelperBanner" class="banner">
         <div>
-          <strong>Fan Kontrolü Salt-Okunur Modda</strong>
-          <div class="muted">Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.</div>
+          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda</strong>
+          <div class="muted" data-i18n="fanReadOnlyDesc">Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.</div>
         </div>
-        <button class="btn primary" onclick="openFanPermModal()" id="btnEnableFan">Etkinleştir...</button>
+        <button class="btn primary" onclick="openFanPermModal()" id="btnEnableFan" data-i18n="btnEnableFan">Etkinleştir...</button>
       </div>
 
       <div class="split">
         <div class="col">
           <div class="card">
             <div class="card-title">
-              <span>Exhaust Fan Kontrolü</span>
-              <span class="muted" id="fanEditorRange">1000 — 4900 RPM</span>
+              <span data-i18n="fanEditorTitle">Özel Fan Ayarı (Manuel)</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="badge b-cool" id="customLiveBadge" style="display:none" data-i18n="badgeCustomActive">Özel Ayar Aktif</span>
+                <span class="muted" id="fanEditorRange">1000 — 4900 RPM</span>
+              </div>
             </div>
 
             <div class="row">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-                <input type="radio" name="fanMode" value="auto" id="fmAuto" />
-                <span><strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir</span>
-              </label>
-            </div>
-
-            <div class="row" style="margin-top:6px">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="radio" name="fanMode" value="fixed" id="fmFixed" />
-                <span><strong>Sabit devir değeri</strong></span>
+                <span data-i18n-html="fanModeFixedHtml"><strong>Sabit devir değeri</strong></span>
               </label>
               <div style="display:flex;align-items:center;gap:6px">
-                <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" style="width:78px" oninput="syncFixedFromNum()" aria-label="Sabit devir RPM" />
+                <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" style="width:78px" oninput="syncFixedFromNum()" aria-label="Fixed RPM" />
                 <span class="muted">RPM</span>
               </div>
             </div>
             <div style="padding:4px 0 8px 22px">
-              <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" oninput="syncFixedFromSlider()" aria-label="Sabit devir kaydırıcısı" />
+              <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" oninput="syncFixedFromSlider()" aria-label="Fixed RPM Slider" />
             </div>
 
             <div class="row">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="radio" name="fanMode" value="sensor" id="fmSensor" />
-                <span><strong>Sensör-bazlı değer</strong></span>
+                <span data-i18n-html="fanModeSensorHtml"><strong>Sensör-bazlı değer</strong></span>
               </label>
             </div>
             <div style="padding:6px 0 4px 22px;display:flex;flex-direction:column;gap:7px">
               <div class="row" style="padding:0">
-                <span class="muted">Takip edilecek sensör:</span>
+                <span class="muted" data-i18n="lblTrackSensor">Takip edilecek sensör:</span>
                 <select id="sensorTargetSelect" style="min-width:195px"></select>
               </div>
               <div class="row" style="padding:0">
-                <span class="muted">Hızlanmaya başlama (°C):</span>
+                <span class="muted" data-i18n="lblStartTemp">Hızlanmaya başlama (°C):</span>
                 <input type="number" id="sensorStartTemp" min="35" max="75" value="52" style="width:70px" />
               </div>
               <div class="row" style="padding:0">
-                <span class="muted">Maksimum hız sıcaklığı (°C):</span>
+                <span class="muted" data-i18n="lblMaxTemp">Maksimum hız sıcaklığı (°C):</span>
                 <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" style="width:70px" />
               </div>
             </div>
 
             <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
-              <button class="btn primary" onclick="applyCustomFanNow()">Uygula</button>
-              <button class="btn" onclick="openPresetModal()">Profil Olarak Kaydet...</button>
+              <button class="btn primary" onclick="applyCustomFanNow()" data-i18n="btnApply">Uygula</button>
+              <button class="btn" onclick="openPresetModal()" data-i18n="btnSaveAsProfile">Profil Olarak Kaydet...</button>
             </div>
             <div class="muted" id="fanMsg" style="margin-top:6px"></div>
           </div>
 
           <div class="card">
             <div class="card-title">
-              <span>Otomatik Soğutma Tetikleyicileri</span>
+              <span data-i18n="autoCoolTitle">Otomatik Soğutma Tetikleyicileri</span>
               <span class="badge b-off" id="aiBoostBadge">Pasif</span>
             </div>
             <div class="row">
               <div>
-                <strong>Yerel AI yükü algılandığında soğutmayı aç</strong>
-                <div class="muted">Ollama, LM Studio, llama.cpp, Apple MLX veya ComfyUI aktif yük çalıştırdığında seçili profile geçer.</div>
+                <strong data-i18n="autoCoolAiTitle">Yerel AI yükü algılandığında soğutmayı aç</strong>
+                <div class="muted" data-i18n="autoCoolAiDesc">Ollama, LM Studio, llama.cpp, Apple MLX veya ComfyUI aktif yük çalıştırdığında seçili profile geçer.</div>
               </div>
               <input type="checkbox" id="pAiAutoCool" onchange="persistFanAutomation()" />
             </div>
             <div class="row" style="margin-top:4px">
               <div>
-                <strong>Yüksek sistem stresi / yük altında soğutmayı aç</strong>
-                <div class="muted">CPU yükü %75'i veya çip sıcaklığı 70°C'yi geçtiğinde (render, derleme, oyun, AI) seçili profile geçer.</div>
+                <strong data-i18n="autoCoolStressTitle">Yüksek sistem stresi / yük altında soğutmayı aç</strong>
+                <div class="muted" data-i18n="autoCoolStressDesc">CPU yükü %75'i veya çip sıcaklığı 70°C'yi geçtiğinde (render, derleme, oyun, AI) seçili profile geçer.</div>
               </div>
               <input type="checkbox" id="pStressAutoCool" onchange="persistFanAutomation()" />
             </div>
             <div class="row" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-soft)">
-              <span class="muted">Tetiklendiğinde kullanılacak profil:</span>
+              <span class="muted" data-i18n="autoCoolProfileLbl">Tetiklendiğinde kullanılacak profil:</span>
               <select id="pAiCoolPreset" onchange="persistFanAutomation()"></select>
             </div>
           </div>
@@ -513,18 +533,18 @@
         <div class="col">
           <div class="card" style="flex:1">
             <div class="card-title">
-              <span>Fan Profilleri</span>
-              <button class="btn btn-sm" onclick="openPresetModal()">+ Profil Oluştur</button>
+              <span data-i18n="fanProfilesTitle">Fan Profilleri</span>
+              <span class="muted" data-i18n="fanProfilesHint">Tek tıkla geçiş</span>
             </div>
             <div id="presetList"></div>
           </div>
 
           <div class="card">
             <div class="card-title">
-              <span>Donanım Güvenliği</span>
-              <button class="btn danger btn-sm" id="btnRemoveHelper" style="display:none" onclick="disableFanHelper()">Yardımcıyı Kaldır</button>
+              <span data-i18n="hwSafetyTitle">Donanım Güvenliği</span>
+              <button class="btn danger btn-sm" id="btnRemoveHelper" style="display:none" onclick="disableFanHelper()" data-i18n="btnRemoveHelper">Yardımcıyı Kaldır</button>
             </div>
-            <div class="muted" style="line-height:1.55">
+            <div class="muted" style="line-height:1.55" data-i18n-html="hwSafetyHtml">
               • Donanım minimum devrinin altına inilemez.<br/>
               • Çip sıcaklığı <strong>88°C</strong> eşiğine ulaşırsa acil soğutma devreye girer.<br/>
               • Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.
@@ -541,16 +561,16 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="fitTitle">Genel Boyut Rehberi (Q4)</span>
-              <span class="badge b-norm" id="effFreeBadge">Kullanılabilir: -- GB</span>
+              <span class="badge b-norm" id="effFreeBadge" title="">--</span>
             </div>
             <div id="tierList"></div>
           </div>
           <div class="card" style="flex:1">
             <div class="card-title">
               <span data-i18n="installedTitle">Kurulu Ollama Modelleri</span>
-              <button class="btn btn-sm" onclick="refreshAll()">Yenile</button>
+              <button class="btn btn-sm" onclick="refreshAll()" data-i18n="btnRefresh">Yenile</button>
             </div>
-            <div id="installedList" class="muted">Taranıyor...</div>
+            <div id="installedList" class="muted" data-i18n="scanning">Taranıyor...</div>
           </div>
         </div>
 
@@ -573,37 +593,41 @@
           <div class="card">
             <div class="card-title" data-i18n="tuningTitle">Ollama Bellek & Hız Optimizasyonu</div>
             <div class="row">
-              <div><strong>Flash Attention</strong><div class="muted">Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM</div></div>
+              <div><strong data-i18n="lblFlashAttn">Flash Attention</strong><div class="muted" data-i18n="descFlashAttn">Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM</div></div>
               <input type="checkbox" id="flashAttn" />
             </div>
             <div class="row">
-              <div><strong>KV Cache Tipi</strong><div class="muted">q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar</div></div>
+              <div><strong data-i18n="lblKvCache">KV Cache Tipi</strong><div class="muted" data-i18n="descKvCache">q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar</div></div>
               <select id="kvCache">
-                <option value="f16">f16 (Varsayılan)</option>
-                <option value="q8_0">q8_0 (Önerilen · 16 GB Mac)</option>
-                <option value="q4_0">q4_0 (Maksimum Tasarruf)</option>
+                <option value="f16" data-i18n="optKvF16">f16 (Varsayılan)</option>
+                <option value="q8_0" data-i18n="optKvQ8">q8_0 (Önerilen · 16 GB Mac)</option>
+                <option value="q4_0" data-i18n="optKvQ4">q4_0 (Maksimum Tasarruf)</option>
               </select>
             </div>
             <div class="row">
-              <div><strong>Model Bellekte Kalma (Keep-Alive)</strong><div class="muted">İş bittikten sonra model RAM'de ne kadar tutulsun</div></div>
+              <div><strong data-i18n="lblKeepAlive">Model Bellekte Kalma (Keep-Alive)</strong><div class="muted" data-i18n="descKeepAlive">İş bittikten sonra model RAM'de ne kadar tutulsun</div></div>
               <select id="keepAlive">
-                <option value="0">0 (Hemen İndir)</option>
-                <option value="5m">5 dakika</option>
-                <option value="15m">15 dakika</option>
-                <option value="30m">30 dakika</option>
+                <option value="0" data-i18n="optKa0">0 (Hemen İndir)</option>
+                <option value="5m" data-i18n="optKa5">5 dakika</option>
+                <option value="15m" data-i18n="optKa15">15 dakika</option>
+                <option value="30m" data-i18n="optKa30">30 dakika</option>
               </select>
             </div>
             <div class="row">
-              <div><strong>Aynı Anda Yüklü Maks. Model</strong><div class="muted">16 GB Mac için 1 önerilir</div></div>
-              <select id="maxModels"><option value="1">1 model</option><option value="2">2 model</option><option value="3">3 model</option></select>
+              <div><strong data-i18n="lblMaxModels">Aynı Anda Yüklü Maks. Model</strong><div class="muted" data-i18n="descMaxModels">16 GB Mac için 1 önerilir</div></div>
+              <select id="maxModels">
+                <option value="1" data-i18n="optM1">1 model</option>
+                <option value="2" data-i18n="optM2">2 model</option>
+                <option value="3" data-i18n="optM3">3 model</option>
+              </select>
             </div>
             <div class="row">
-              <div><strong>Paralel İstek Sayısı</strong><div class="muted">Tek kullanıcı için 1 en düşük bellek kullanımını verir</div></div>
+              <div><strong data-i18n="lblNumParallel">Paralel İstek Sayısı</strong><div class="muted" data-i18n="descNumParallel">Tek kullanıcı için 1 en düşük bellek kullanımını verir</div></div>
               <select id="numParallel"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
             </div>
             <div style="margin-top:12px;display:flex;gap:8px">
-              <button class="btn primary" onclick="saveTuning(true)">Kaydet ve Ollama'yı Yeniden Başlat</button>
-              <button class="btn" onclick="saveTuning(false)">Sadece Kaydet</button>
+              <button class="btn primary" onclick="saveTuning(true)" data-i18n="btnSaveRestart">Kaydet ve Ollama'yı Yeniden Başlat</button>
+              <button class="btn" onclick="saveTuning(false)" data-i18n="btnSaveOnly">Sadece Kaydet</button>
             </div>
             <div class="muted" id="tuningMsg" style="margin-top:8px"></div>
           </div>
@@ -611,16 +635,16 @@
 
         <div class="col">
           <div class="card">
-            <div class="card-title">Ollama Servis Kontrolü</div>
+            <div class="card-title" data-i18n="serviceCtrlTitle">Ollama Servis Kontrolü</div>
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-              <button class="btn" onclick="ctrlOllama('start')">Başlat</button>
-              <button class="btn" onclick="ctrlOllama('restart')">Yeniden Başlat</button>
-              <button class="btn danger" onclick="ctrlOllama('stop')">Durdur</button>
+              <button class="btn" onclick="ctrlOllama('start')" data-i18n="btnStart">Başlat</button>
+              <button class="btn" onclick="ctrlOllama('restart')" data-i18n="btnRestart">Yeniden Başlat</button>
+              <button class="btn danger" onclick="ctrlOllama('stop')" data-i18n="btnStop">Durdur</button>
             </div>
           </div>
           <div class="card" style="flex:1">
-            <div class="card-title">Aktif Ortam Değişkenleri (Canlı Doğrulama)</div>
-            <pre class="report" id="envVerify">Okunuyor...</pre>
+            <div class="card-title" data-i18n="envVerifyTitle">Aktif Ortam Değişkenleri (Canlı Doğrulama)</div>
+            <pre class="report" id="envVerify">...</pre>
           </div>
         </div>
       </div>
@@ -632,16 +656,16 @@
         <div class="col">
           <div class="card">
             <div class="card-title">
-              <span>Canlı Yerel AI Port & Gecikme Tarayıcı</span>
-              <button class="btn btn-sm" onclick="refreshAll()">Tara</button>
+              <span data-i18n="portScannerTitle">Canlı Yerel AI Port & Gecikme Tarayıcı</span>
+              <button class="btn btn-sm" onclick="refreshAll()" data-i18n="btnScan">Tara</button>
             </div>
             <div id="portList"></div>
           </div>
           <div class="card">
-            <div class="card-title">Sistem Araçları</div>
+            <div class="card-title" data-i18n="sysToolsTitle">Sistem Araçları</div>
             <div style="display:flex;gap:8px">
-              <button class="btn" onclick="invoke('open_activity_monitor')">Etkinlik Monitörünü Aç</button>
-              <button class="btn primary" onclick="copyFullReport()">Ayrıntılı Raporu Kopyala</button>
+              <button class="btn" onclick="invoke('open_activity_monitor')" data-i18n="btnActivityMonitor">Etkinlik Monitörünü Aç</button>
+              <button class="btn primary" onclick="copyFullReport()" data-i18n="btnCopyReport">Ayrıntılı Raporu Kopyala</button>
             </div>
             <div class="muted" id="copyMsg" style="margin-top:6px"></div>
           </div>
@@ -649,10 +673,10 @@
         <div class="col">
           <div class="card" style="flex:1;display:flex;flex-direction:column">
             <div class="card-title">
-              <span>Ayrıntılı Sistem & Yerel AI Durum Raporu</span>
+              <span data-i18n="diagReportTitle">Ayrıntılı Sistem & Yerel AI Durum Raporu</span>
               <span class="badge b-cool" id="reportHealth">Sağlıklı</span>
             </div>
-            <pre class="report" id="debugReport" style="flex:1">Hazırlanıyor...</pre>
+            <pre class="report" id="debugReport" style="flex:1">...</pre>
           </div>
         </div>
       </div>
@@ -661,44 +685,47 @@
     <!-- 6. TERCİHLER -->
     <div id="pane-prefs" class="pane">
       <div class="subtabs">
-        <button class="subtab active" onclick="openPrefTab('genel', this)">Genel</button>
-        <button class="subtab" onclick="openPrefTab('sensor', this)">T° Sensörler</button>
-        <button class="subtab" onclick="openPrefTab('menubar', this)">Menü Çubuğu Gösterimi</button>
+        <button class="subtab active" onclick="openPrefTab('genel', this)" data-i18n="subGeneral">Genel</button>
+        <button class="subtab" onclick="openPrefTab('sensor', this)" data-i18n="subSensors">T° Sensörler</button>
+        <button class="subtab" onclick="openPrefTab('menubar', this)" data-i18n="subMenuBar">Menü Çubuğu Gösterimi</button>
       </div>
 
       <div id="pref-genel" class="subpane active">
         <div class="card" style="max-width:560px">
-          <div class="row"><span>Sistemle birlikte otomatik olarak başlat</span><input type="checkbox" id="pAutoStart" onchange="toggleAutoStart(this.checked)" /></div>
-          <div class="row"><span>Dock'ta uygulama simgesini göster</span><input type="checkbox" id="pDock" onchange="persistPrefs()" /></div>
-          <div class="row"><span>macOS sistem süreçlerini listeden gizle</span><input type="checkbox" id="pHideSys" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefAutoStart">Sistemle birlikte otomatik olarak başlat</span><input type="checkbox" id="pAutoStart" onchange="toggleAutoStart(this.checked)" /></div>
+          <div class="row"><span data-i18n="prefDock">Dock'ta uygulama simgesini göster</span><input type="checkbox" id="pDock" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefHideSys">macOS sistem süreçlerini listeden gizle</span><input type="checkbox" id="pHideSys" onchange="persistPrefs()" /></div>
           <div class="row">
-            <span>Görünüm (Tema)</span>
+            <span data-i18n="prefTheme">Görünüm (Tema)</span>
             <select id="pTheme" onchange="changeTheme(this.value)">
-              <option value="system">Sistem (macOS Açık / Koyu)</option>
-              <option value="dark">Koyu (Graphite)</option>
-              <option value="light">Açık (Light)</option>
+              <option value="system" data-i18n="optThemeSystem">Sistem (macOS Açık / Koyu)</option>
+              <option value="dark" data-i18n="optThemeDark">Koyu (Graphite)</option>
+              <option value="light" data-i18n="optThemeLight">Açık (Light)</option>
             </select>
           </div>
           <div class="row">
-            <span>Yenileme sıklığı</span>
+            <span data-i18n="prefRefresh">Yenileme sıklığı</span>
             <select id="pRefresh" onchange="persistPrefs()">
-              <option value="2">2 saniye (Canlı)</option>
-              <option value="3">3 saniye (Dengeli)</option>
-              <option value="5">5 saniye</option>
-              <option value="10">10 saniye (Pil Dostu)</option>
+              <option value="2" data-i18n="optRef2">2 saniye (Canlı)</option>
+              <option value="3" data-i18n="optRef3">3 saniye (Dengeli)</option>
+              <option value="5" data-i18n="optRef5">5 saniye</option>
+              <option value="10" data-i18n="optRef10">10 saniye (Pil Dostu)</option>
             </select>
           </div>
           <div class="row">
-            <span>Swap uyarı eşiği</span>
+            <span data-i18n="prefSwap">Swap uyarı eşiği</span>
             <select id="pSwap" onchange="persistPrefs()">
-              <option value="1">1.0 GB</option><option value="1.5">1.5 GB</option><option value="3">3.0 GB</option><option value="0">Kapalı</option>
+              <option value="1">1.0 GB</option>
+              <option value="1.5">1.5 GB</option>
+              <option value="3">3.0 GB</option>
+              <option value="0" data-i18n="optOff">Kapalı</option>
             </select>
           </div>
           <div class="row">
-            <span>Dil / Language</span>
+            <span data-i18n="prefLang">Dil / Language</span>
             <select id="pLang" onchange="persistPrefs()"><option value="tr">Türkçe (Turkish)</option><option value="en">English</option></select>
           </div>
-          <div class="muted" style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border-soft)">
+          <div class="muted" style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border-soft)" data-i18n-html="prefShortcutsHtml">
             Klavye kısayolları: <strong>⌘1–6</strong> Sekmeler · <strong>⌘R</strong> Yenile · <strong>⌘,</strong> Tercihler · <strong>⌘W</strong> Menü çubuğuna gizle
           </div>
         </div>
@@ -706,19 +733,19 @@
 
       <div id="pref-sensor" class="subpane">
         <div class="card" style="max-width:560px">
-          <div class="row"><span>Fahrenheit (°F) sıcaklık ölçeğini kullan</span><input type="checkbox" id="pFahr" onchange="persistPrefs()" /></div>
-          <div class="row"><span>Hassas ondalık değer göster (örn. 45.4°C)</span><input type="checkbox" id="pPrecise" onchange="persistPrefs()" /></div>
-          <div class="muted" style="margin-top:8px">Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.</div>
+          <div class="row"><span data-i18n="prefFahr">Fahrenheit (°F) sıcaklık ölçeğini kullan</span><input type="checkbox" id="pFahr" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefPrecise">Hassas ondalık değer göster (örn. 45.4°C)</span><input type="checkbox" id="pPrecise" onchange="persistPrefs()" /></div>
+          <div class="muted" style="margin-top:8px" data-i18n="prefSensorNote">Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.</div>
         </div>
       </div>
 
       <div id="pref-menubar" class="subpane">
         <div class="card" style="max-width:560px">
-          <div class="row"><span>Üst çubukta RAM yüzdesini göster (örn. 54%)</span><input type="checkbox" id="pBarRam" onchange="persistPrefs()" /></div>
-          <div class="row"><span>Üst çubukta CPU sıcaklığını göster (örn. 46°C)</span><input type="checkbox" id="pBarTemp" onchange="persistPrefs()" /></div>
-          <div class="row"><span>Üst çubukta Fan devrini göster (örn. 1000rpm)</span><input type="checkbox" id="pBarFan" onchange="persistPrefs()" /></div>
-          <div class="row"><span>Üst çubukta aktif AI model sayısını göster (örn. 1 AI)</span><input type="checkbox" id="pBarAi" onchange="persistPrefs()" /></div>
-          <div class="muted" style="margin-top:8px">Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.</div>
+          <div class="row"><span data-i18n="prefBarRam">Üst çubukta RAM yüzdesini göster (örn. 54%)</span><input type="checkbox" id="pBarRam" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefBarTemp">Üst çubukta CPU sıcaklığını göster (örn. 46°C)</span><input type="checkbox" id="pBarTemp" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefBarFan">Üst çubukta Fan devrini göster (örn. 1000rpm)</span><input type="checkbox" id="pBarFan" onchange="persistPrefs()" /></div>
+          <div class="row"><span data-i18n="prefBarAi">Üst çubukta aktif AI model sayısını göster (örn. 1 AI)</span><input type="checkbox" id="pBarAi" onchange="persistPrefs()" /></div>
+          <div class="muted" style="margin-top:8px" data-i18n-html="prefBarNoteHtml">Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.</div>
         </div>
       </div>
     </div>
@@ -726,26 +753,26 @@
 
   <!-- BOTTOM BAR -->
   <div class="bottombar">
-    <div class="muted"><span class="live-dot"></span><span id="liveStatus">Canlı izleme aktif</span></div>
-    <div style="display:flex;gap:8px">
-      <button class="btn btn-sm" onclick="invoke('hide_window')" id="btnHide">Menü çubuğuna gizle</button>
-      <button class="btn btn-sm" onclick="openTab('prefs')" id="btnPrefs">Tercihler...</button>
+    <div class="muted"><span class="live-dot"></span><span id="liveStatus">...</span></div>
+    <div style="display:flex;gap:8px;flex-shrink:0">
+      <button class="btn btn-sm" onclick="invoke('hide_window')" id="btnHide" data-i18n="btnHide">Menü çubuğuna gizle</button>
+      <button class="btn btn-sm" onclick="openTab('prefs')" id="btnPrefs" data-i18n="btnPrefs">Tercihler...</button>
     </div>
   </div>
 
   <!-- MODAL 1: HIG SELECTIVE MEMORY CLEAN CONFIRMATION -->
   <div id="cleanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cleanModalTitle">
     <div class="modal">
-      <h3 id="cleanModalTitle">Belleği Temizle</h3>
-      <p>Kapatmak istediğin arka plan uygulamalarını seç. Uygulamalar verilerini koruyacak şekilde normal kapatma (Quit) sinyaliyle kapatılır.</p>
+      <h3 id="cleanModalTitle" data-i18n="cleanModalTitle">Belleği Temizle</h3>
+      <p data-i18n="cleanModalDesc">Kapatmak istediğin arka plan uygulamalarını seç. Uygulamalar verilerini koruyacak şekilde normal kapatma (Quit) sinyaliyle kapatılır.</p>
       <div class="modal-box" id="cleanModalList"></div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
         <input type="checkbox" id="cleanUnloadModels" checked />
-        <span>Aktif yerel AI modellerini de bellekten temizle</span>
+        <span data-i18n="cleanUnloadChk">Aktif yerel AI modellerini de bellekten temizle</span>
       </label>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()">İptal</button>
-        <button class="btn primary" onclick="confirmCleanMemory()">Seçilenleri Kapat ve Temizle</button>
+        <button class="btn" onclick="closeModals()" data-i18n="btnCancel">İptal</button>
+        <button class="btn primary" onclick="confirmCleanMemory()" data-i18n="btnConfirmClean">Seçilenleri Kapat ve Temizle</button>
       </div>
     </div>
   </div>
@@ -753,17 +780,17 @@
   <!-- MODAL 2: HIG TRANSPARENT FAN HELPER PERMISSION -->
   <div id="fanPermModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fanPermTitle">
     <div class="modal">
-      <h3 id="fanPermTitle">Fan Kontrolü Yetki Bilgilendirmesi</h3>
-      <p>macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
-      <div class="modal-box" style="font-size:11.5px;line-height:1.55">
+      <h3 id="fanPermTitle" data-i18n="fanPermTitle">Fan Kontrolü Yetki Bilgilendirmesi</h3>
+      <p data-i18n="fanPermDesc">macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
+      <div class="modal-box" style="font-size:11.5px;line-height:1.55" data-i18n-html="fanPermDetailsHtml">
         <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div>
         <div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
         <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div>
         <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
       </div>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()">Vazgeç</button>
-        <button class="btn primary" onclick="confirmEnableFanHelper()">Anladım, İzin Ver</button>
+        <button class="btn" onclick="closeModals()" data-i18n="btnDismiss">Vazgeç</button>
+        <button class="btn primary" onclick="confirmEnableFanHelper()" data-i18n="btnAllowHelper">Anladım, İzin Ver</button>
       </div>
     </div>
   </div>
@@ -771,17 +798,17 @@
   <!-- MODAL 3: CREATE NEW FAN PROFILE -->
   <div id="presetModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="presetModalTitle">
     <div class="modal">
-      <h3 id="presetModalTitle">Yeni Fan Profili Oluştur</h3>
-      <p>Soldaki güncel fan ayarını istediğin zaman tek tıkla kullanabileceğin bir profil olarak kaydet.</p>
+      <h3 id="presetModalTitle" data-i18n="presetModalTitle">Yeni Fan Profili Oluştur</h3>
+      <p data-i18n="presetModalDesc">Soldaki güncel fan ayarını istediğin zaman tek tıkla kullanabileceğin bir profil olarak kaydet.</p>
       <div class="modal-box" id="presetSummary" style="font-size:12px"></div>
       <div style="margin-bottom:4px">
-        <label class="muted" for="modalPresetName" style="display:block;margin-bottom:4px">Profil Adı</label>
-        <input type="text" id="modalPresetName" placeholder="Örn. Gece AI, Ağır Render, Sessiz Çalışma" style="width:100%" onkeydown="if(event.key==='Enter')confirmSavePreset()" />
+        <label class="muted" for="modalPresetName" style="display:block;margin-bottom:4px" data-i18n="lblProfileName">Profil Adı</label>
+        <input type="text" id="modalPresetName" data-i18n-placeholder="phProfileName" placeholder="Örn. Gece AI, Ağır Render, Sessiz Çalışma" style="width:100%" onkeydown="if(event.key==='Enter')confirmSavePreset()" />
       </div>
       <div class="muted" id="presetModalErr" style="color:var(--red);min-height:16px;margin-top:4px"></div>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()">İptal</button>
-        <button class="btn primary" onclick="confirmSavePreset()">Oluştur ve Etkinleştir</button>
+        <button class="btn" onclick="closeModals()" data-i18n="btnCancel">İptal</button>
+        <button class="btn primary" onclick="confirmSavePreset()" data-i18n="btnCreateActivate">Oluştur ve Etkinleştir</button>
       </div>
     </div>
   </div>
@@ -809,23 +836,272 @@
     const I18N = {
       tr: {
         tCockpit: 'Kokpit', tFan: 'Fan Kontrolü', tModels: 'Modeller', tTuning: 'AI Ayarları', tDebug: 'Debug & Rapor', tPrefs: 'Tercihler',
-        btnHide: 'Menü çubuğuna gizle', btnPrefs: 'Tercihler...',
+        btnHide: 'Menü çubuğuna gizle', btnPrefs: 'Tercihler...', btnCustom: 'Özel...', btnUnload: 'AI Modelini Temizle', btnCleanMem: 'Belleği Temizle',
         ramTitle: 'Birleşik Bellek (RAM)', tempTitle: 'Çip Sıcaklığı', fanTitle: 'Fan & Soğutma',
         enginesTitle: 'Yerel AI Motorları & Bellek Yönetimi', topAppsTitle: 'En Çok RAM Kullanan Uygulamalar',
-        sensorsTitle: 'Sıcaklık Sensörleri', colSensor: 'Sensör',
-        fitTitle: 'Genel Boyut Rehberi (Q4)', installedTitle: 'Kurulu Ollama Modelleri',
-        catalogTitle: 'Popüler Yerel AI Modelleri (Bu Mac\'e Uygunluk)', tuningTitle: 'Ollama Bellek & Hız Optimizasyonu'
+        sensorsTitle: 'Sıcaklık Sensörleri', colSensor: 'Sensör', colValue: 'Değer', readingSensors: 'Sensörler okunuyor...', noSensors: 'Sensör bulunamadı.',
+        scanning: 'Taranıyor...', freeLbl: 'Boş', ssdFreeLbl: 'SSD Boş', sensorsUnit: 'sensör',
+        sysHidden: 'Sistem gizli', sysAll: 'Tümü', btnQuit: 'Kapat',
+        noEngines: 'Aktif yerel AI motoru algılanmadı (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
+        pressureNormal: 'Normal', pressureWarn: 'Uyarı', pressureCrit: 'Kritik',
+        tempNa: 'Okunamadı', tempCool: 'Serin', tempNormal: 'Normal', tempWarm: 'Sıcak', tempHot: 'Soğut!',
+        fitTitle: 'Genel Boyut Rehberi (Q4)', installedTitle: 'Kurulu Ollama Modelleri', btnRefresh: 'Yenile',
+        catalogTitle: 'Popüler Yerel AI Modelleri (Bu Mac\'e Uygunluk)', availLbl: 'Kullanılabilir',
+        fitOk: 'Rahat', fitSwap: 'Swap Riski', fitLow: 'Yetersiz', btnCmd: 'Komut',
+        noInstalledModels: 'Kurulu Ollama modeli bulunamadı.',
+        fitTooltip: 'Aktif yüklü model RAM\'i geri kazanılabilir sayılır. KV Cache çarpanı: {kv} (x{mult})',
+        fanSafetyBannerHtml: '<strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.',
+        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda',
+        fanReadOnlyDesc: 'Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.',
+        btnEnableFan: 'Etkinleştir...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', fanProfilesHint: 'Tek tıkla geçiş', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
+        fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
+        fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
+        lblTrackSensor: 'Takip edilecek sensör:', lblStartTemp: 'Hızlanmaya başlama (°C):', lblMaxTemp: 'Maksimum hız sıcaklığı (°C):',
+        btnApply: 'Uygula', btnSaveAsProfile: 'Profil Olarak Kaydet...',
+        autoCoolTitle: 'Otomatik Geçiş Kuralları',
+        autoCoolAiTitle: 'Yerel AI yükü algılandığında soğutmayı aç',
+        autoCoolAiDesc: 'Ollama, LM Studio, llama.cpp, Apple MLX veya ComfyUI aktif yük çalıştırdığında seçili profile geçer.',
+        autoCoolStressTitle: 'Yüksek sistem stresi / yük altında soğutmayı aç',
+        autoCoolStressDesc: 'CPU yükü %75\'i veya çip sıcaklığı 70°C\'yi geçtiğinde (render, derleme, oyun, AI) seçili profile geçer.',
+        autoCoolProfileLbl: 'Tetiklendiğinde kullanılacak profil:',
+        boostActive: 'Otomatik Soğutma Devrede', boostReady: 'Hazır · Beklemede', boostOff: 'Pasif',
+        fanProfilesTitle: 'Fan Profilleri', btnCreateProfile: '+ Profil Oluştur', btnDelete: 'Sil', badgeActive: 'Aktif',
+        presetAutoDesc: 'macOS otomatik eğrisi', presetFixedDesc: 'Sabit {rpm} RPM',
+        hwSafetyTitle: 'Donanım Güvenliği', btnRemoveHelper: 'Yardımcıyı Kaldır',
+        hwSafetyHtml: '• Donanım minimum devrinin altına inilemez.<br/>• Çip sıcaklığı <strong>88°C</strong> eşiğine ulaşırsa acil soğutma devreye girer.<br/>• Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.',
+        tuningTitle: 'Ollama Bellek & Hız Optimizasyonu',
+        lblFlashAttn: 'Flash Attention', descFlashAttn: 'Uzun bağlamda daha hızlı yanıt ve daha düşük VRAM',
+        lblKvCache: 'KV Cache Tipi', descKvCache: 'q8_0 kalite kaybı olmadan yaklaşık %35 RAM tasarrufu sağlar',
+        optKvF16: 'f16 (Varsayılan)', optKvQ8: 'q8_0 (Önerilen · 16 GB Mac)', optKvQ4: 'q4_0 (Maksimum Tasarruf)',
+        lblKeepAlive: 'Model Bellekte Kalma (Keep-Alive)', descKeepAlive: 'İş bittikten sonra model RAM\'de ne kadar tutulsun',
+        optKa0: '0 (Hemen İndir)', optKa5: '5 dakika', optKa15: '15 dakika', optKa30: '30 dakika',
+        lblMaxModels: 'Aynı Anda Yüklü Maks. Model', descMaxModels: '16 GB Mac için 1 önerilir',
+        optM1: '1 model', optM2: '2 model', optM3: '3 model',
+        lblNumParallel: 'Paralel İstek Sayısı', descNumParallel: 'Tek kullanıcı için 1 en düşük bellek kullanımını verir',
+        btnSaveRestart: 'Kaydet ve Ollama\'yı Yeniden Başlat', btnSaveOnly: 'Sadece Kaydet',
+        serviceCtrlTitle: 'Ollama Servis Kontrolü', btnStart: 'Başlat', btnRestart: 'Yeniden Başlat', btnStop: 'Durdur',
+        envVerifyTitle: 'Aktif Ortam Değişkenleri (Canlı Doğrulama)',
+        msgSavedRestarted: 'Kaydedildi ve Ollama yeniden başlatıldı.', msgSavedOnly: 'Ortam değişkenleri kaydedildi.',
+        portScannerTitle: 'Canlı Yerel AI Port & Gecikme Tarayıcı', btnScan: 'Tara',
+        portOpen: 'Açık · {ms}ms', portClosed: 'Kapalı',
+        sysToolsTitle: 'Sistem Araçları', btnActivityMonitor: 'Etkinlik Monitörünü Aç', btnCopyReport: 'Ayrıntılı Raporu Kopyala',
+        diagReportTitle: 'Ayrıntılı Sistem & Yerel AI Durum Raporu',
+        healthOk: 'Sağlıklı', healthWarn: 'Dikkat', healthCrit: 'Kritik',
+        msgCopiedReport: 'Ayrıntılı durum raporu panoya kopyalandı.',
+        subGeneral: 'Genel', subSensors: 'T° Sensörler', subMenuBar: 'Menü Çubuğu Gösterimi',
+        prefAutoStart: 'Sistemle birlikte otomatik olarak başlat', prefDock: 'Dock\'ta uygulama simgesini göster',
+        prefHideSys: 'macOS sistem süreçlerini listeden gizle', prefTheme: 'Görünüm (Tema)',
+        optThemeSystem: 'Sistem (macOS Açık / Koyu)', optThemeDark: 'Koyu (Graphite)', optThemeLight: 'Açık (Light)',
+        prefRefresh: 'Yenileme sıklığı', optRef2: '2 saniye (Canlı)', optRef3: '3 saniye (Dengeli)', optRef5: '5 saniye', optRef10: '10 saniye (Pil Dostu)',
+        prefSwap: 'Swap uyarı eşiği', optOff: 'Kapalı', prefLang: 'Dil / Language',
+        prefShortcutsHtml: 'Klavye kısayolları: <strong>⌘1–6</strong> Sekmeler · <strong>⌘R</strong> Yenile · <strong>⌘,</strong> Tercihler · <strong>⌘W</strong> Menü çubuğuna gizle',
+        prefFahr: 'Fahrenheit (°F) sıcaklık ölçeğini kullan', prefPrecise: 'Hassas ondalık değer göster (örn. 45.4°C)',
+        prefSensorNote: 'Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.',
+        prefBarRam: 'Üst çubukta RAM yüzdesini göster (örn. 54%)', prefBarTemp: 'Üst çubukta CPU sıcaklığını göster (örn. 46°C)',
+        prefBarFan: 'Üst çubukta Fan devrini göster (örn. 1000rpm)', prefBarAi: 'Üst çubukta aktif AI model sayısını göster (örn. 1 AI)',
+        prefBarNoteHtml: 'Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.',
+        liveLbl: 'Canlı izleme',
+        cleanModalTitle: 'Belleği Temizle',
+        cleanModalDesc: 'Kapatmak istediğin arka plan uygulamalarını seç. Uygulamalar verilerini koruyacak şekilde normal kapatma (Quit) sinyaliyle kapatılır.',
+        cleanUnloadChk: 'Aktif yerel AI modellerini de bellekten temizle',
+        cleanNone: 'Kapatılacak arka plan uygulaması algılanmadı.',
+        cleanRunning: 'Seçilen uygulamalar kapatılıyor ve bellek temizleniyor...',
+        cleanClosedApps: '{n} uygulama kapatıldı ({list})', cleanUnloaded: '{n} AI modeli indirildi',
+        cleanReclaimed: '+{size} RAM açıldı', cleanNothingLeft: 'Kapatılacak uygulama kalmadı.',
+        btnCancel: 'İptal', btnConfirmClean: 'Seçilenleri Kapat ve Temizle',
+        fanPermTitle: 'Fan Kontrolü Yetki Bilgilendirmesi',
+        fanPermDesc: 'macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:',
+        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
+        btnDismiss: 'Vazgeç', btnAllowHelper: 'Anladım, İzin Ver',
+        msgWaitAdmin: 'macOS yönetici izni bekleniyor...', msgHelperReady: 'Fan kontrolü etkinleştirildi. Artık şifresiz yönetebilirsiniz.',
+        msgHelperErr: 'İptal edildi veya hata oluştu: {err}',
+        presetModalTitle: 'Yeni Fan Profili Oluştur',
+        presetModalDesc: 'Soldaki güncel fan ayarını istediğin zaman tek tıkla kullanabileceğin bir profil olarak kaydet.',
+        lblProfileName: 'Profil Adı', phProfileName: 'Örn. Gece AI, Ağır Render, Sessiz Çalışma',
+        btnCreateActivate: 'Oluştur ve Etkinleştir',
+        errProfileName: 'Lütfen profil için bir ad yazın.',
+        sumAuto: 'Mod: Otomatik (macOS)', sumFixed: 'Mod: Sabit Devir · {rpm} RPM', sumSensor: 'Mod: Sensör-Bazlı · {sensor} ({s}°C → {m}°C)',
+        msgAutoApplied: 'Otomatik (macOS) modu uygulandı.', msgCustomApplied: 'Yeni fan ayarı uygulandı.',
+        msgCustomNeedHelper: 'Kaydedildi. Uygulamak için üstten "Etkinleştir..." butonuna tıklayın.',
+        msgProfileDeleted: '"{name}" profili silindi.', msgProfileCreated: '"{name}" profili oluşturuldu ve etkinleştirildi.',
+        customFixedName: 'Özel Sabit ({rpm} RPM)', customSensorName: 'Özel Sensör ({s}-{m}°C)',
+        repTitle: '=== LOCALAI GUARD DURUM RAPORU ===',
+        repHw: 'Donanım     ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Depolama    ',
+        repTemp: 'Sıcaklık    ', repCool: 'Soğutma     ', repEngines: 'AI Motorlar ', repLoaded: 'Aktif Model ',
+        repInstalled: 'Kurulu Adet ', repPorts: 'Açık Portlar', repTuning: 'Ollama Ayar ', repTop: 'Ağır Uyg.   ', repAdvice: 'Değerlendirme',
+        repNone: 'Yok', repNoEngines: 'Aktif motor yok', repNoModels: 'Yüklü model yok', repFanless: 'Fansız tasarım',
+        repInstalledCnt: '{n} Ollama modeli', repSensorCnt: 'Sensör', repProfile: 'Profil', repPressure: 'Baskı',
+        repAdviceOk: 'Sistem yerel AI çalıştırmak için uygun.',
+        repAdviceRam: 'Yüksek bellek baskısı! Belleği Temizle ile arka plan uygulamalarını kapat.',
+        repAdviceTemp: 'Çip sıcaklığı yüksek! AI Soğutma profilini aç.'
       },
       en: {
         tCockpit: 'Cockpit', tFan: 'Fan Control', tModels: 'Models', tTuning: 'AI Tuning', tDebug: 'Debug & Report', tPrefs: 'Preferences',
-        btnHide: 'Hide to Menu Bar', btnPrefs: 'Preferences...',
+        btnHide: 'Hide to Menu Bar', btnPrefs: 'Preferences...', btnCustom: 'Custom...', btnUnload: 'Unload AI Model', btnCleanMem: 'Clean Memory',
         ramTitle: 'Unified Memory (RAM)', tempTitle: 'Chip Temperature', fanTitle: 'Fan & Cooling',
         enginesTitle: 'Local AI Engines & Memory', topAppsTitle: 'Top RAM Consumers',
-        sensorsTitle: 'Temperature Sensors', colSensor: 'Sensor',
-        fitTitle: 'Universal Size Guide (Q4)', installedTitle: 'Installed Ollama Models',
-        catalogTitle: 'Popular Local AI Models (Fit for This Mac)', tuningTitle: 'Ollama Memory & Speed Tuning'
+        sensorsTitle: 'Temperature Sensors', colSensor: 'Sensor', colValue: 'Value', readingSensors: 'Reading sensors...', noSensors: 'No sensors detected.',
+        scanning: 'Scanning...', freeLbl: 'Free', ssdFreeLbl: 'SSD Free', sensorsUnit: 'sensors',
+        sysHidden: 'System hidden', sysAll: 'All', btnQuit: 'Quit',
+        noEngines: 'No active local AI engine detected (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
+        pressureNormal: 'Normal', pressureWarn: 'Warning', pressureCrit: 'Critical',
+        tempNa: 'N/A', tempCool: 'Cool', tempNormal: 'Normal', tempWarm: 'Warm', tempHot: 'Cool Down!',
+        fitTitle: 'Universal Size Guide (Q4)', installedTitle: 'Installed Ollama Models', btnRefresh: 'Refresh',
+        catalogTitle: 'Popular Local AI Models (Fit for This Mac)', availLbl: 'Available',
+        fitOk: 'Fits', fitSwap: 'Swap Risk', fitLow: 'Low RAM', btnCmd: 'Copy Cmd',
+        noInstalledModels: 'No installed Ollama models found.',
+        fitTooltip: 'Loaded model RAM is counted as reclaimable. KV Cache factor: {kv} (x{mult})',
+        fanSafetyBannerHtml: '<strong>Safety Override Active:</strong> Chip reached 88°C threshold; emergency max cooling is engaged.',
+        fanReadOnlyTitle: 'Fan Control in Read-Only Mode',
+        fanReadOnlyDesc: 'To adjust RPM, a minimal local fan helper is installed once with administrator permission; no password needed afterward.',
+        btnEnableFan: 'Enable...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', fanProfilesHint: 'One-click switch', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
+        fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
+        fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
+        lblTrackSensor: 'Sensor to track:', lblStartTemp: 'Ramp start temp (°C):', lblMaxTemp: 'Max speed temp (°C):',
+        btnApply: 'Apply', btnSaveAsProfile: 'Save as Profile...',
+        autoCoolTitle: 'Auto-Switch Rules',
+        autoCoolAiTitle: 'Enable cooling on local AI workload',
+        autoCoolAiDesc: 'Switches to the selected profile when Ollama, LM Studio, llama.cpp, Apple MLX, or ComfyUI runs an active workload.',
+        autoCoolStressTitle: 'Enable cooling under heavy system load',
+        autoCoolStressDesc: 'Switches to the selected profile when CPU exceeds 75% or chip temperature exceeds 70°C (rendering, builds, gaming, AI).',
+        autoCoolProfileLbl: 'Profile to activate on trigger:',
+        boostActive: 'Auto Cooling Active', boostReady: 'Armed · Standby', boostOff: 'Inactive',
+        fanProfilesTitle: 'Fan Profiles', btnCreateProfile: '+ New Profile', btnDelete: 'Delete', badgeActive: 'Active',
+        presetAutoDesc: 'macOS automatic curve', presetFixedDesc: 'Fixed {rpm} RPM',
+        hwSafetyTitle: 'Hardware Safety', btnRemoveHelper: 'Remove Helper',
+        hwSafetyHtml: '• Cannot drop below hardware minimum RPM.<br/>• Emergency cooling engages automatically at <strong>88°C</strong> chip temperature.<br/>• Fan control automatically restores to <strong>macOS Automatic</strong> on app exit.',
+        tuningTitle: 'Ollama Memory & Speed Tuning',
+        lblFlashAttn: 'Flash Attention', descFlashAttn: 'Faster long-context inference with lower VRAM overhead',
+        lblKvCache: 'KV Cache Type', descKvCache: 'q8_0 saves ~35% KV cache memory with negligible quality loss',
+        optKvF16: 'f16 (Default)', optKvQ8: 'q8_0 (Recommended · 16 GB Mac)', optKvQ4: 'q4_0 (Maximum Savings)',
+        lblKeepAlive: 'Model Keep-Alive', descKeepAlive: 'How long models remain loaded in RAM after a request',
+        optKa0: '0 (Unload Immediately)', optKa5: '5 minutes', optKa15: '15 minutes', optKa30: '30 minutes',
+        lblMaxModels: 'Max Loaded Models', descMaxModels: '1 is recommended for 16 GB Apple Silicon Macs',
+        optM1: '1 model', optM2: '2 models', optM3: '3 models',
+        lblNumParallel: 'Parallel Requests', descNumParallel: '1 gives the lowest memory footprint for single-user setups',
+        btnSaveRestart: 'Save & Restart Ollama', btnSaveOnly: 'Save Only',
+        serviceCtrlTitle: 'Ollama Service Control', btnStart: 'Start', btnRestart: 'Restart', btnStop: 'Stop',
+        envVerifyTitle: 'Active Environment Variables (Live Check)',
+        msgSavedRestarted: 'Saved and restarted Ollama.', msgSavedOnly: 'Environment variables saved.',
+        portScannerTitle: 'Live Local AI Port & Latency Scanner', btnScan: 'Scan',
+        portOpen: 'Open · {ms}ms', portClosed: 'Closed',
+        sysToolsTitle: 'System Utilities', btnActivityMonitor: 'Open Activity Monitor', btnCopyReport: 'Copy Full Report',
+        diagReportTitle: 'Detailed System & Local AI Diagnostic Report',
+        healthOk: 'Healthy', healthWarn: 'Caution', healthCrit: 'Critical',
+        msgCopiedReport: 'Diagnostic report copied to clipboard.',
+        subGeneral: 'General', subSensors: 'T° Sensors', subMenuBar: 'Menu Bar Display',
+        prefAutoStart: 'Launch automatically at login', prefDock: 'Show app icon in Dock',
+        prefHideSys: 'Hide macOS system processes from list', prefTheme: 'Appearance (Theme)',
+        optThemeSystem: 'System (macOS Light / Dark)', optThemeDark: 'Dark (Graphite)', optThemeLight: 'Light',
+        prefRefresh: 'Refresh interval', optRef2: '2 seconds (Live)', optRef3: '3 seconds (Balanced)', optRef5: '5 seconds', optRef10: '10 seconds (Eco)',
+        prefSwap: 'Swap warning threshold', optOff: 'Off', prefLang: 'Language / Dil',
+        prefShortcutsHtml: 'Keyboard shortcuts: <strong>⌘1–6</strong> Tabs · <strong>⌘R</strong> Refresh · <strong>⌘,</strong> Preferences · <strong>⌘W</strong> Hide to menu bar',
+        prefFahr: 'Use Fahrenheit (°F) temperature scale', prefPrecise: 'Show decimal precision (e.g. 45.4°C)',
+        prefSensorNote: 'Temperature sensors are read directly from AppleSMC hardware registers and IOKit in read-only mode.',
+        prefBarRam: 'Show RAM percentage in menu bar (e.g. 54%)', prefBarTemp: 'Show CPU temperature in menu bar (e.g. 46°C)',
+        prefBarFan: 'Show Fan speed in menu bar (e.g. 1000rpm)', prefBarAi: 'Show active AI engine count in menu bar (e.g. 1 AI)',
+        prefBarNoteHtml: '<strong>Left-click</strong> the menu bar item to toggle this window; <strong>right-click</strong> for fan profiles, memory cleanup, and Quit.',
+        liveLbl: 'Live',
+        cleanModalTitle: 'Clean Memory',
+        cleanModalDesc: 'Select background apps to close. Apps receive a standard macOS Quit signal so unsaved work is respected.',
+        cleanUnloadChk: 'Also unload active local AI models from RAM',
+        cleanNone: 'No quittable background apps detected.',
+        cleanRunning: 'Closing selected apps and freeing memory...',
+        cleanClosedApps: 'Closed {n} app(s) ({list})', cleanUnloaded: 'Unloaded {n} AI model(s)',
+        cleanReclaimed: '+{size} RAM freed', cleanNothingLeft: 'No apps left to close.',
+        btnCancel: 'Cancel', btnConfirmClean: 'Quit Selected & Clean',
+        fanPermTitle: 'Fan Control Permission Notice',
+        fanPermDesc: 'Due to macOS security, modifying fan speed requires installing a minimal open-source helper once with administrator privileges:',
+        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces 88°C emergency override and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
+        btnDismiss: 'Cancel', btnAllowHelper: 'Understood, Authorize',
+        msgWaitAdmin: 'Waiting for macOS administrator authorization...', msgHelperReady: 'Fan control enabled. No password required going forward.',
+        msgHelperErr: 'Cancelled or error: {err}',
+        presetModalTitle: 'Create New Fan Profile',
+        presetModalDesc: 'Save the current fan settings on the left as a reusable one-click profile.',
+        lblProfileName: 'Profile Name', phProfileName: 'e.g. Night AI, Heavy Render, Quiet Work',
+        btnCreateActivate: 'Create & Activate',
+        errProfileName: 'Please enter a profile name.',
+        sumAuto: 'Mode: Automatic (macOS)', sumFixed: 'Mode: Fixed RPM · {rpm} RPM', sumSensor: 'Mode: Sensor-Based · {sensor} ({s}°C → {m}°C)',
+        msgAutoApplied: 'Automatic (macOS) mode applied.', msgCustomApplied: 'Custom fan setting applied.',
+        msgCustomNeedHelper: 'Saved. Click "Enable..." above to apply hardware fan speed.',
+        msgProfileDeleted: 'Deleted profile "{name}".', msgProfileCreated: 'Created and activated "{name}".',
+        customFixedName: 'Custom Fixed ({rpm} RPM)', customSensorName: 'Custom Sensor ({s}-{m}°C)',
+        repTitle: '=== LOCALAI GUARD STATUS REPORT ===',
+        repHw: 'Hardware    ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Storage     ',
+        repTemp: 'Temperature ', repCool: 'Cooling     ', repEngines: 'AI Engines  ', repLoaded: 'Loaded Model',
+        repInstalled: 'Installed   ', repPorts: 'Open Ports  ', repTuning: 'Ollama Env  ', repTop: 'Top Apps    ', repAdvice: 'Assessment  ',
+        repNone: 'None', repNoEngines: 'No active engines', repNoModels: 'No models loaded', repFanless: 'Fanless design',
+        repInstalledCnt: '{n} Ollama model(s)', repSensorCnt: 'Sensors', repProfile: 'Profile', repPressure: 'Pressure',
+        repAdviceOk: 'System is ready for local AI workloads.',
+        repAdviceRam: 'High memory pressure! Use Clean Memory to close background apps.',
+        repAdviceTemp: 'High chip temperature! Enable an active cooling profile.'
       }
     };
+
+    const BUILTIN_PRESET_NAMES = {
+      tr: {
+        auto: 'Otomatik (macOS)',
+        quiet: 'Sessiz (1500 RPM)',
+        ai_cool: 'Dengeli Eğri (52-78°C)',
+        max: 'Tam Patlama (Maksimum)'
+      },
+      en: {
+        auto: 'Automatic (macOS)',
+        quiet: 'Quiet (1500 RPM)',
+        ai_cool: 'Balanced Curve (52-78°C)',
+        max: 'Full Blast (Max)'
+      }
+    };
+
+    const SENSOR_CAT_EN = {
+      'Sistem': 'System',
+      'Bellek': 'Memory',
+      'Güç': 'Power',
+      'Depolama': 'Storage',
+      'Disk Sürücüleri': 'Disk Drives'
+    };
+
+    function langKey() {
+      return cfg && cfg.lang === 'en' ? 'en' : 'tr';
+    }
+
+    function t(key, vars) {
+      const l = langKey();
+      let str = (I18N[l] && I18N[l][key] !== undefined) ? I18N[l][key] : (I18N.tr[key] || key);
+      if (vars) {
+        for (const [k, v] of Object.entries(vars)) {
+          str = str.replace(new RegExp('\\{' + k + '\\}', 'g'), String(v));
+        }
+      }
+      return str;
+    }
+
+    function displayPresetName(p) {
+      if (!p) return t('repNone');
+      const map = BUILTIN_PRESET_NAMES[langKey()];
+      if (p.builtin && map && map[p.id]) {
+        return map[p.id];
+      }
+      return p.name;
+    }
+
+    function displayCategory(cat) {
+      return langKey() === 'en' ? (SENSOR_CAT_EN[cat] || cat) : cat;
+    }
+
+    function pressureLevel(raw) {
+      const s = String(raw || '').toLowerCase();
+      if (s.includes('krit') || s.includes('crit')) return 'crit';
+      if (s.includes('uyar') || s.includes('warn')) return 'warn';
+      return 'norm';
+    }
+
+    function pressureText(raw) {
+      const lv = pressureLevel(raw);
+      return lv === 'crit' ? t('pressureCrit') : lv === 'warn' ? t('pressureWarn') : t('pressureNormal');
+    }
 
     function esc(s) {
       return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -844,15 +1120,21 @@
 
     function applyLang() {
       if (!cfg) return;
-      const d = I18N[cfg.lang] || I18N.tr;
-      ['tCockpit','tFan','tModels','tTuning','tDebug','tPrefs','btnHide','btnPrefs'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el && d[id]) el.textContent = d[id];
-      });
+      document.documentElement.lang = langKey();
       document.querySelectorAll('[data-i18n]').forEach(el => {
         const k = el.getAttribute('data-i18n');
-        if (d[k]) el.textContent = d[k];
+        el.textContent = t(k);
       });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        const k = el.getAttribute('data-i18n-html');
+        el.innerHTML = t(k);
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        const k = el.getAttribute('data-i18n-placeholder');
+        el.setAttribute('placeholder', t(k));
+      });
+      renderPresetsUI();
+      if (lastSnap) renderSnapshot(lastSnap);
     }
 
     function openTab(name) {
@@ -888,19 +1170,25 @@
     }
 
     function thermalBadge(c) {
-      const tr = !cfg || cfg.lang !== 'en';
-      if (c === null || c === undefined) return { text: tr ? 'Okunamadı' : 'N/A', cls: 'b-off' };
-      if (c < 50) return { text: tr ? 'Serin' : 'Cool', cls: 'b-cool' };
-      if (c < 70) return { text: tr ? 'Normal' : 'Normal', cls: 'b-norm' };
-      if (c < 85) return { text: tr ? 'Sıcak' : 'Warm', cls: 'b-warm' };
-      return { text: tr ? 'Soğut!' : 'Cool Down!', cls: 'b-hot' };
+      if (c === null || c === undefined) return { text: t('tempNa'), cls: 'b-off' };
+      if (c < 50) return { text: t('tempCool'), cls: 'b-cool' };
+      if (c < 70) return { text: t('tempNormal'), cls: 'b-norm' };
+      if (c < 85) return { text: t('tempWarm'), cls: 'b-warm' };
+      return { text: t('tempHot'), cls: 'b-hot' };
+    }
+
+    function kvProfile() {
+      const kv = lastTuning?.kv_cache_type || 'f16';
+      if (kv === 'q4_0') return { kv, mult: 1.06, headroom: 0.35 };
+      if (kv === 'q8_0') return { kv, mult: 1.10, headroom: 0.35 };
+      return { kv, mult: 1.18, headroom: 0.75 };
     }
 
     function fitBadge(freeGb, needGb) {
-      const tr = !cfg || cfg.lang !== 'en';
-      if (freeGb >= needGb + 0.8) return `<span class="badge b-cool">${tr ? 'Rahat' : 'Fits'}</span>`;
-      if (freeGb + 2.0 >= needGb) return `<span class="badge b-warm">${tr ? 'Swap Riski' : 'Swap Risk'}</span>`;
-      return `<span class="badge b-hot">${tr ? 'Yetersiz' : 'Low RAM'}</span>`;
+      const { headroom } = kvProfile();
+      if (freeGb >= needGb + headroom) return `<span class="badge b-cool">${t('fitOk')}</span>`;
+      if (freeGb + 2.0 >= needGb) return `<span class="badge b-warm">${t('fitSwap')}</span>`;
+      return `<span class="badge b-hot">${t('fitLow')}</span>`;
     }
 
     function drawChart() {
@@ -916,33 +1204,35 @@
 
     function renderPresetsUI() {
       if (!cfg) return;
-      document.getElementById('presetList').innerHTML = cfg.presets.map(p => {
+      const savedPresets = cfg.presets.filter(p => p.id !== 'custom_live');
+      document.getElementById('presetList').innerHTML = savedPresets.map(p => {
         const isActive = p.id === cfg.active_preset_id;
-        const desc = p.mode === 'auto' ? 'macOS otomatik eğrisi'
-          : p.mode === 'fixed' ? `Sabit ${p.fixed_rpm} RPM`
+        const desc = p.mode === 'auto' ? t('presetAutoDesc')
+          : p.mode === 'fixed' ? t('presetFixedDesc', { rpm: p.fixed_rpm })
           : `${p.sensor_name} (${p.start_temp}°C - ${p.max_temp}°C)`;
-        const delBtn = p.builtin ? '' : `<button class="btn danger btn-sm" onclick="event.stopPropagation();deletePreset('${esc(p.id)}')">Sil</button>`;
+        const delBtn = p.builtin ? '' : `<button class="btn danger btn-sm" onclick="event.stopPropagation();deletePreset('${esc(p.id)}')">${t('btnDelete')}</button>`;
         return `<div class="preset-item ${isActive ? 'active' : ''}" onclick="selectPreset('${esc(p.id)}')">
-          <div><strong>${esc(p.name)}</strong><div class="muted">${esc(desc)}</div></div>
+          <div><strong>${esc(displayPresetName(p))}</strong><div class="muted">${esc(desc)}</div></div>
           <div style="display:flex;gap:6px;align-items:center">
-            ${isActive ? '<span class="badge b-cool">Aktif</span>' : ''}
+            ${isActive ? `<span class="badge b-cool">${t('badgeActive')}</span>` : ''}
             ${delBtn}
           </div>
         </div>`;
       }).join('');
 
-      document.getElementById('pAiCoolPreset').innerHTML = cfg.presets.filter(p => p.mode !== 'auto').map(p =>
-        `<option value="${esc(p.id)}" ${p.id === cfg.ai_cool_preset_id ? 'selected' : ''}>${esc(p.name)}</option>`
+      document.getElementById('pAiCoolPreset').innerHTML = savedPresets.filter(p => p.mode !== 'auto').map(p =>
+        `<option value="${esc(p.id)}" ${p.id === cfg.ai_cool_preset_id ? 'selected' : ''}>${esc(displayPresetName(p))}</option>`
       ).join('');
       document.getElementById('pAiAutoCool').checked = !!cfg.ai_auto_cool;
       document.getElementById('pStressAutoCool').checked = !!cfg.stress_auto_cool;
 
       const cur = cfg.presets.find(p => p.id === cfg.active_preset_id) || cfg.presets[0];
+      const customBadge = document.getElementById('customLiveBadge');
+      if (customBadge) customBadge.style.display = (cur && cur.id === 'custom_live') ? 'inline-flex' : 'none';
       if (cur) {
-        document.getElementById('fanModeBadge').textContent = cur.name;
-        document.getElementById('fmAuto').checked = cur.mode === 'auto';
-        document.getElementById('fmFixed').checked = cur.mode === 'fixed';
+        document.getElementById('fanModeBadge').textContent = displayPresetName(cur);
         document.getElementById('fmSensor').checked = cur.mode === 'sensor';
+        document.getElementById('fmFixed').checked = cur.mode !== 'sensor';
         document.getElementById('fixedRpmSlider').value = cur.fixed_rpm;
         document.getElementById('fixedRpmNum').value = cur.fixed_rpm;
         document.getElementById('sensorStartTemp').value = cur.start_temp;
@@ -951,60 +1241,63 @@
     }
 
     function buildDetailedReport(s) {
-      const openPorts = s.ports.filter(p => p.open).map(p => `${p.name} (:${p.port}, ${p.latency_ms}ms)`).join(', ') || 'Yok';
-      const enginesStr = s.engines.length ? s.engines.map(e => `${e.name} [${e.detail}]`).join(' | ') : 'Aktif motor yok';
+      const openPorts = s.ports.filter(p => p.open).map(p => `${p.name} (:${p.port}, ${p.latency_ms}ms)`).join(', ') || t('repNone');
+      const enginesStr = s.engines.length ? s.engines.map(e => `${e.name} [${e.detail}]`).join(' | ') : t('repNoEngines');
       const loadedStr = s.ollama_loaded.length
         ? s.ollama_loaded.map(m => `${m.name} (RAM: ${fmtBytes(m.size)}, VRAM: ${fmtBytes(m.size_vram)})`).join(', ')
-        : 'Yüklü model yok';
+        : t('repNoModels');
       const fanStr = s.fans.length
         ? s.fans.map(f => `${f.name}: ${f.current_rpm} RPM (${f.min_rpm}-${f.max_rpm})`).join(', ')
-        : 'Fansız tasarım';
+        : t('repFanless');
       const topStr = s.top_procs.slice(0, 4).map((p, i) => `${i + 1}. ${p.name} (${fmtBytes(p.mem_bytes)})`).join(' · ');
       const tState = thermalBadge(s.cpu_temp_c).text;
-      const activePreset = cfg ? (cfg.presets.find(p => p.id === cfg.active_preset_id)?.name || 'Otomatik') : 'Otomatik';
+      const activePresetObj = cfg ? cfg.presets.find(p => p.id === cfg.active_preset_id) : null;
+      const activePreset = activePresetObj ? displayPresetName(activePresetObj) : t('pressureNormal');
 
-      let advice = 'Sistem yerel AI çalıştırmak için uygun.';
-      if (s.mem_pressure === 'Kritik' || s.ram_pct >= 88) advice = 'Yüksek bellek baskısı! Belleği Temizle ile arka plan uygulamalarını kapat.';
-      else if (s.cpu_temp_c && s.cpu_temp_c >= 85) advice = 'Çip sıcaklığı yüksek! AI Soğutma profilini aç.';
+      const pLv = pressureLevel(s.mem_pressure);
+      let advice = t('repAdviceOk');
+      if (pLv === 'crit' || s.ram_pct >= 88) advice = t('repAdviceRam');
+      else if (s.cpu_temp_c && s.cpu_temp_c >= 85) advice = t('repAdviceTemp');
 
       const envLine = lastTuning
-        ? `FlashAttn=${lastTuning.flash_attention ? 1 : 0} | KV=${lastTuning.kv_cache_type} | KeepAlive=${lastTuning.keep_alive} | MaxModels=${lastTuning.max_loaded_models}`
+        ? `FlashAttn=${lastTuning.flash_attention ? 1 : 0} | KV=${lastTuning.kv_cache_type} | KeepAlive=${lastTuning.keep_alive} | MaxModels=${lastTuning.max_loaded_models} | Parallel=${lastTuning.num_parallel}`
         : '—';
 
       return [
-        `=== LOCALAI GUARD v1.2 DURUM RAPORU ===`,
-        `Donanım     : ${s.chip_name} (${s.model_id || 'Mac'}) · ${s.os_version}`,
-        `RAM         : ${s.ram_pct.toFixed(1)}% (${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}) | Boş: ${fmtBytes(s.avail_mem)} | Baskı: ${s.mem_pressure}`,
-        `Swap & GPU  : Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | GPU Wired Max: ${s.gpu_limit_gb.toFixed(1)} GB | CPU: ${Math.round(s.cpu_pct)}%`,
-        `Depolama    : SSD Boş ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`,
-        `Sıcaklık    : CPU ${fmtTemp(s.cpu_temp_c)} (${tState}) | GPU ${fmtTemp(s.gpu_temp_c)} | SSD ${fmtTemp(s.ssd_temp_c)} | Sensör: ${s.sensors.length}`,
-        `Soğutma     : ${fanStr} | Profil: ${activePreset}`,
-        `AI Motorlar : ${enginesStr}`,
-        `Aktif Model : ${loadedStr}`,
-        `Kurulu Adet : ${s.installed_models.length} Ollama modeli`,
-        `Açık Portlar: ${openPorts}`,
-        `Ollama Ayar : ${envLine}`,
-        `Ağır Uyg.   : ${topStr || '—'}`,
-        `Değerlendirme: ${advice}`
+        t('repTitle'),
+        `${t('repHw')}: ${s.chip_name} (${s.model_id || 'Mac'}) · ${s.os_version}`,
+        `${t('repRam')}: ${s.ram_pct.toFixed(1)}% (${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}) | ${t('freeLbl')}: ${fmtBytes(s.avail_mem)} | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`,
+        `${t('repSwapGpu')}: Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | GPU Wired Max: ${s.gpu_limit_gb.toFixed(1)} GB | CPU: ${Math.round(s.cpu_pct)}%`,
+        `${t('repStorage')}: ${t('ssdFreeLbl')} ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`,
+        `${t('repTemp')}: CPU ${fmtTemp(s.cpu_temp_c)} (${tState}) | GPU ${fmtTemp(s.gpu_temp_c)} | SSD ${fmtTemp(s.ssd_temp_c)} | ${t('repSensorCnt')}: ${s.sensors.length}`,
+        `${t('repCool')}: ${fanStr} | ${t('repProfile')}: ${activePreset}`,
+        `${t('repEngines')}: ${enginesStr}`,
+        `${t('repLoaded')}: ${loadedStr}`,
+        `${t('repInstalled')}: ${t('repInstalledCnt', { n: s.installed_models.length })}`,
+        `${t('repPorts')}: ${openPorts}`,
+        `${t('repTuning')}: ${envLine}`,
+        `${t('repTop')}: ${topStr || '—'}`,
+        `${t('repAdvice')}: ${advice}`
       ].join('\n');
     }
 
     function renderSnapshot(s) {
       lastSnap = s;
-      const tr = !cfg || cfg.lang !== 'en';
       const memGb = Math.round(s.total_mem / (1024 ** 3));
       document.getElementById('chipPill').textContent = `${s.chip_name} · ${memGb} GB`;
 
       document.getElementById('ramPct').textContent = s.ram_pct.toFixed(1) + '%';
-      document.getElementById('ramDetail').textContent = `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)} (${tr ? 'Boş' : 'Free'}: ${fmtBytes(s.avail_mem)})`;
+      document.getElementById('ramDetail').textContent = `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`;
+      document.getElementById('ramFreeDetail').textContent = `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`;
       document.getElementById('swapVal').textContent = fmtBytes(s.used_swap);
       document.getElementById('gpuVal').textContent = s.gpu_limit_gb.toFixed(0) + ' GB';
       document.getElementById('cpuVal').textContent = Math.round(s.cpu_pct) + '%';
-      document.getElementById('ssdMini').textContent = `${tr ? 'SSD Boş' : 'SSD Free'}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`;
+      document.getElementById('ssdMini').textContent = `${t('ssdFreeLbl')}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`;
 
+      const pLv = pressureLevel(s.mem_pressure);
       const pb = document.getElementById('pressureBadge');
-      pb.textContent = s.mem_pressure;
-      pb.className = 'badge ' + (s.mem_pressure === 'Kritik' ? 'b-hot' : s.mem_pressure === 'Uyarı' ? 'b-warm' : 'b-cool');
+      pb.textContent = pressureText(s.mem_pressure);
+      pb.className = 'badge ' + (pLv === 'crit' ? 'b-hot' : pLv === 'warn' ? 'b-warm' : 'b-cool');
 
       ramHistory.push(s.ram_pct);
       if (ramHistory.length > 35) ramHistory.shift();
@@ -1017,12 +1310,14 @@
       tsEl.className = 'temp-state ' + tb.cls;
       document.getElementById('gpuTempMini').textContent = `GPU: ${fmtTemp(s.gpu_temp_c)}`;
 
-      document.getElementById('fanHelperBanner').style.display = s.fan_helper_ready ? 'none' : 'flex';
-      document.getElementById('btnRemoveHelper').style.display = s.fan_helper_ready ? 'inline-flex' : 'none';
-      document.getElementById('fanSafetyBanner').style.display = s.fan_safety_override ? 'flex' : 'none';
+      const hasFans = s.fans.length > 0;
+      document.getElementById('fanlessBanner').style.display = hasFans ? 'none' : 'flex';
+      document.getElementById('fanHelperBanner').style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
+      document.getElementById('btnRemoveHelper').style.display = (hasFans && s.fan_helper_ready) ? 'inline-flex' : 'none';
+      document.getElementById('fanSafetyBanner').style.display = (hasFans && s.fan_safety_override) ? 'flex' : 'none';
 
       const boostBadge = document.getElementById('aiBoostBadge');
-      boostBadge.textContent = s.fan_ai_boost_active ? 'Otomatik Soğutma Devrede' : ((cfg?.ai_auto_cool || cfg?.stress_auto_cool) ? 'Hazır · Beklemede' : 'Pasif');
+      boostBadge.textContent = s.fan_ai_boost_active ? t('boostActive') : ((cfg?.ai_auto_cool || cfg?.stress_auto_cool) ? t('boostReady') : t('boostOff'));
       boostBadge.className = 'badge ' + (s.fan_ai_boost_active ? 'b-cool' : 'b-off');
 
       if (s.fans.length > 0) {
@@ -1037,43 +1332,50 @@
         document.getElementById('fixedRpmNum').max = f.max_rpm;
         const pct = f.max_rpm > f.min_rpm ? ((f.current_rpm - f.min_rpm) / (f.max_rpm - f.min_rpm)) * 100 : 15;
         document.getElementById('fanBar').style.width = Math.max(6, Math.min(100, pct)) + '%';
+      } else {
+        document.getElementById('fanName').textContent = t('fanlessShort');
+        document.getElementById('fanModeBadge').textContent = t('fanlessBadge');
+        document.getElementById('fanRpm').textContent = '0 RPM';
+        document.getElementById('fanRange').textContent = t('fanlessBadge');
+        document.getElementById('fanEditorRange').textContent = t('fanlessBadge');
+        document.getElementById('fanBar').style.width = '0%';
       }
 
       document.getElementById('unloadBtn').disabled = s.ollama_loaded.length === 0;
       const cleanTotal = s.cleanable_apps.reduce((a, b) => a + b.mem_bytes, 0) + s.ollama_loaded.reduce((a, b) => a + b.size, 0);
       document.getElementById('cleanMemBtn').disabled = s.cleanable_apps.length === 0 && s.ollama_loaded.length === 0;
       document.getElementById('cleanMemBtn').textContent = cleanTotal > 0
-        ? (tr ? `Belleği Temizle (~${fmtBytes(cleanTotal)})` : `Clean Memory (~${fmtBytes(cleanTotal)})`)
-        : (tr ? 'Belleği Temizle' : 'Clean Memory');
+        ? `${t('btnCleanMem')} (~${fmtBytes(cleanTotal)})`
+        : t('btnCleanMem');
 
       document.getElementById('enginesList').innerHTML = s.engines.length
         ? s.engines.map(e => `<div class="row"><strong>${esc(e.name)}</strong><span class="badge ${e.active_workload ? 'b-cool' : 'b-norm'}">${esc(e.detail)}</span></div>`).join('')
-        : `<div class="muted">${tr ? 'Aktif yerel AI motoru algılanmadı (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).' : 'No active local AI engine detected.'}</div>`;
+        : `<div class="muted">${t('noEngines')}</div>`;
 
-      document.getElementById('cleanPreviewNote').textContent = cfg?.hide_system_procs ? (tr ? 'Sistem gizli' : 'System hidden') : (tr ? 'Tümü' : 'All');
+      document.getElementById('cleanPreviewNote').textContent = cfg?.hide_system_procs ? t('sysHidden') : t('sysAll');
       document.getElementById('topAppsList').innerHTML = s.top_procs.map((p, i) => `
         <div class="row">
           <span>${i + 1}. ${esc(p.name)}</span>
           <div style="display:flex;align-items:center;gap:8px">
             <strong>${fmtBytes(p.mem_bytes)}</strong>
-            ${p.can_close ? `<button class="btn btn-sm" onclick="closeOneApp('${esc(p.name)}')">${tr ? 'Kapat' : 'Quit'}</button>` : ''}
+            ${p.can_close ? `<button class="btn btn-sm" onclick="closeOneApp('${esc(p.name)}')">${t('btnQuit')}</button>` : ''}
           </div>
         </div>`).join('');
 
-      document.getElementById('sensorCount').textContent = `${s.sensors.length} ${tr ? 'sensör' : 'sensors'}`;
-      document.getElementById('colTempUnit').textContent = `${tr ? 'Değer' : 'Value'} ${cfg?.use_fahrenheit ? '°F' : '°C'}`;
+      document.getElementById('sensorCount').textContent = `${s.sensors.length} ${t('sensorsUnit')}`;
+      document.getElementById('colTempUnit').textContent = `${t('colValue')} ${cfg?.use_fahrenheit ? '°F' : '°C'}`;
       let html = '';
       let lastCat = '';
       for (const sn of s.sensors) {
         if (sn.category !== lastCat) {
-          html += `<tr class="cat-row"><td colspan="2">${esc(sn.category)}</td></tr>`;
+          html += `<tr class="cat-row"><td colspan="2">${esc(displayCategory(sn.category))}</td></tr>`;
           lastCat = sn.category;
         }
         const col = sn.temp_c >= 85 ? 'var(--red)' : sn.temp_c >= 70 ? 'var(--yellow)' : 'var(--text)';
         const ico = SENSOR_ICONS[sn.icon] || SENSOR_ICONS.cpu;
         html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="num" style="color:${col}">${fmtTemp(sn.temp_c)}</td></tr>`;
       }
-      document.getElementById('sensorBody').innerHTML = html || `<tr><td colspan="2" class="muted" style="padding:12px">Sensör bulunamadı.</td></tr>`;
+      document.getElementById('sensorBody').innerHTML = html || `<tr><td colspan="2" class="muted" style="padding:12px">${t('noSensors')}</td></tr>`;
 
       const sel = document.getElementById('sensorTargetSelect');
       const prevVal = sel.value || (cfg?.presets.find(p => p.id === cfg.active_preset_id)?.sensor_name) || 'CPU Core Average';
@@ -1084,7 +1386,11 @@
 
       const loadedBytes = s.ollama_loaded.reduce((a, b) => a + b.size, 0);
       const freeGb = (s.avail_mem + loadedBytes) / (1024 ** 3);
-      document.getElementById('effFreeBadge').textContent = `${tr ? 'Kullanılabilir' : 'Available'}: ${freeGb.toFixed(1)} GB`;
+      const kvp = kvProfile();
+      const effEl = document.getElementById('effFreeBadge');
+      effEl.textContent = `${t('availLbl')}: ${freeGb.toFixed(1)} GB (${kvp.kv})`;
+      effEl.title = t('fitTooltip', { kv: kvp.kv, mult: kvp.mult.toFixed(2) });
+
       const tiers = [['3B–4B (Q4 ~2.8 GB)', 2.8], ['7B–8B (Q4 ~5.5 GB)', 5.5], ['12B–14B (Q4 ~9.0 GB)', 9.0], ['24B–32B (Q4 ~19 GB)', 19.0]];
       document.getElementById('tierList').innerHTML = tiers.map(([l, r]) => `<div class="row"><span>${l}</span>${fitBadge(freeGb, r)}</div>`).join('');
       const catalog = [
@@ -1092,7 +1398,7 @@
         ['Phi-4 Mini / Gemma 3 4B', '3.1 GB', 3.6],
         ['DeepSeek-R1 8B / Llama 3.1 8B', '4.9 GB', 5.8],
         ['Qwen 2.5 Coder 7B', '4.7 GB', 5.5],
-        ['Gemma 3/4 12B / Qwen 14B', '8.2 GB', 9.2],
+        ['Gemma 3/4 12B / Qwen 14B', '8.2 GB', 9.0],
         ['Mistral Small 24B / Qwen 32B', '17.5 GB', 19.5]
       ];
       document.getElementById('catalogList').innerHTML = catalog.map(([name, sz, need]) =>
@@ -1100,23 +1406,23 @@
       ).join('');
       document.getElementById('installedList').innerHTML = s.installed_models.length
         ? s.installed_models.map(m => {
-            const needGb = (m.size / (1024 ** 3)) * 1.15;
-            return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div style="display:flex;gap:6px;align-items:center">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" onclick="copyCmd('ollama run ${esc(m.name)}')">Komut</button></div></div>`;
+            const needGb = (m.size / (1024 ** 3)) * kvp.mult;
+            return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div style="display:flex;gap:6px;align-items:center">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" onclick="copyCmd('ollama run ${esc(m.name)}')">${t('btnCmd')}</button></div></div>`;
           }).join('')
-        : `<div class="muted">${tr ? 'Kurulu Ollama modeli bulunamadı.' : 'No installed Ollama models.'}</div>`;
+        : `<div class="muted">${t('noInstalledModels')}</div>`;
 
       document.getElementById('portList').innerHTML = s.ports.map(p =>
-        `<div class="row"><span><strong>${esc(p.name)}</strong> <span class="muted">(:${p.port})</span></span><span class="badge ${p.open ? 'b-cool' : 'b-off'}">${p.open ? `Açık · ${p.latency_ms}ms` : 'Kapalı'}</span></div>`
+        `<div class="row"><span><strong>${esc(p.name)}</strong> <span class="muted">(:${p.port})</span></span><span class="badge ${p.open ? 'b-cool' : 'b-off'}">${p.open ? t('portOpen', { ms: p.latency_ms }) : t('portClosed')}</span></div>`
       ).join('');
       lastReport = buildDetailedReport(s);
       document.getElementById('debugReport').textContent = lastReport;
       const rh = document.getElementById('reportHealth');
-      if (s.mem_pressure === 'Kritik' || (s.cpu_temp_c && s.cpu_temp_c >= 85)) { rh.textContent = 'Kritik'; rh.className = 'badge b-hot'; }
-      else if (s.mem_pressure === 'Uyarı' || (s.cpu_temp_c && s.cpu_temp_c >= 70)) { rh.textContent = 'Dikkat'; rh.className = 'badge b-warm'; }
-      else { rh.textContent = 'Sağlıklı'; rh.className = 'badge b-cool'; }
+      if (pLv === 'crit' || (s.cpu_temp_c && s.cpu_temp_c >= 85)) { rh.textContent = t('healthCrit'); rh.className = 'badge b-hot'; }
+      else if (pLv === 'warn' || (s.cpu_temp_c && s.cpu_temp_c >= 70)) { rh.textContent = t('healthWarn'); rh.className = 'badge b-warm'; }
+      else { rh.textContent = t('healthOk'); rh.className = 'badge b-cool'; }
 
       document.getElementById('pAutoStart').checked = s.launch_at_login;
-      document.getElementById('liveStatus').textContent = `${tr ? 'Canlı izleme' : 'Live'} · ${cfg?.refresh_secs || 3}s · ${new Date().toLocaleTimeString()}`;
+      document.getElementById('liveStatus').textContent = `${t('liveLbl')} · ${cfg?.refresh_secs || 3}s · ${new Date().toLocaleTimeString()}`;
     }
 
     // ---- HIG CONFIRMATION FLOWS ----
@@ -1124,7 +1430,7 @@
       if (!lastSnap) return;
       const box = document.getElementById('cleanModalList');
       if (lastSnap.cleanable_apps.length === 0) {
-        box.innerHTML = '<div class="muted">Kapatılacak arka plan uygulaması algılanmadı.</div>';
+        box.innerHTML = `<div class="muted">${t('cleanNone')}</div>`;
       } else {
         box.innerHTML = lastSnap.cleanable_apps.map(a => `
           <label class="row" style="cursor:pointer">
@@ -1146,13 +1452,13 @@
       if (apps.length === 0 && !unloadModels) return;
 
       const fb = document.getElementById('cleanFeedback');
-      fb.textContent = 'Seçilen uygulamalar kapatılıyor ve bellek temizleniyor...';
+      fb.textContent = t('cleanRunning');
       const res = await invoke('clean_memory', { apps, unloadModels });
       const parts = [];
-      if (res.closed_apps.length) parts.push(`${res.closed_apps.length} uygulama kapatıldı (${res.closed_apps.join(', ')})`);
-      if (res.unloaded_models) parts.push(`${res.unloaded_models} AI modeli indirildi`);
-      if (res.reclaimed_bytes > 0) parts.push(`+${fmtBytes(res.reclaimed_bytes)} RAM açıldı`);
-      fb.textContent = parts.length ? parts.join(' · ') : 'Kapatılacak uygulama kalmadı.';
+      if (res.closed_apps.length) parts.push(t('cleanClosedApps', { n: res.closed_apps.length, list: res.closed_apps.join(', ') }));
+      if (res.unloaded_models) parts.push(t('cleanUnloaded', { n: res.unloaded_models }));
+      if (res.reclaimed_bytes > 0) parts.push(t('cleanReclaimed', { size: fmtBytes(res.reclaimed_bytes) }));
+      fb.textContent = parts.length ? parts.join(' · ') : t('cleanNothingLeft');
       await refreshAll();
       setTimeout(() => fb.textContent = '', 5000);
     }
@@ -1164,13 +1470,13 @@
     async function confirmEnableFanHelper() {
       closeModals();
       const msg = document.getElementById('fanMsg');
-      msg.textContent = 'macOS yönetici izni bekleniyor...';
+      msg.textContent = t('msgWaitAdmin');
       try {
         await invoke('install_fan_helper');
-        msg.textContent = 'Fan kontrolü etkinleştirildi. Artık şifresiz yönetebilirsiniz.';
+        msg.textContent = t('msgHelperReady');
         await refreshAll();
       } catch (e) {
-        msg.textContent = 'İptal edildi veya hata oluştu: ' + e;
+        msg.textContent = t('msgHelperErr', { err: e });
       }
     }
 
@@ -1218,11 +1524,11 @@
       }
       await invoke('save_config', { newCfg: cfg });
       renderPresetsUI();
-      showFanMsg(removed ? `"${removed.name}" profili silindi.` : 'Profil silindi.');
+      showFanMsg(removed ? t('msgProfileDeleted', { name: displayPresetName(removed) }) : '');
       setTimeout(refreshAll, 600);
     }
     function readEditorMode() {
-      const mode = document.querySelector('input[name="fanMode"]:checked')?.value || 'auto';
+      const mode = document.querySelector('input[name="fanMode"]:checked')?.value || 'fixed';
       return {
         mode,
         fixed_rpm: Number(document.getElementById('fixedRpmNum').value) || 2400,
@@ -1235,13 +1541,15 @@
       const ed = readEditorMode();
       if (ed.mode === 'auto') {
         await selectPreset('auto');
-        showFanMsg('Otomatik (macOS) modu uygulandı.');
+        showFanMsg(t('msgAutoApplied'));
         return;
       }
       const existing = cfg.presets.find(p => p.id === 'custom_live');
       const item = {
         id: 'custom_live',
-        name: ed.mode === 'fixed' ? `Özel Sabit (${ed.fixed_rpm} RPM)` : `Özel Sensör (${ed.start_temp}-${ed.max_temp}°C)`,
+        name: ed.mode === 'fixed'
+          ? t('customFixedName', { rpm: ed.fixed_rpm })
+          : t('customSensorName', { s: ed.start_temp, m: ed.max_temp }),
         ...ed,
         builtin: false
       };
@@ -1250,18 +1558,16 @@
       cfg.active_preset_id = 'custom_live';
       await invoke('save_config', { newCfg: cfg });
       renderPresetsUI();
-      showFanMsg(lastSnap?.fan_helper_ready
-        ? 'Yeni fan ayarı uygulandı.'
-        : 'Kaydedildi. Uygulamak için üstten "Etkinleştir..." butonuna tıklayın.');
+      showFanMsg(lastSnap?.fan_helper_ready ? t('msgCustomApplied') : t('msgCustomNeedHelper'));
       setTimeout(refreshAll, 700);
     }
     function openPresetModal() {
       const ed = readEditorMode();
       const desc = ed.mode === 'auto'
-        ? 'Mod: Otomatik (macOS)'
+        ? t('sumAuto')
         : ed.mode === 'fixed'
-          ? `Mod: Sabit Devir · ${ed.fixed_rpm} RPM`
-          : `Mod: Sensör-Bazlı · ${ed.sensor_name} (${ed.start_temp}°C → ${ed.max_temp}°C)`;
+          ? t('sumFixed', { rpm: ed.fixed_rpm })
+          : t('sumSensor', { sensor: ed.sensor_name, s: ed.start_temp, m: ed.max_temp });
       document.getElementById('presetSummary').textContent = desc;
       document.getElementById('modalPresetName').value = '';
       document.getElementById('presetModalErr').textContent = '';
@@ -1271,7 +1577,7 @@
     async function confirmSavePreset() {
       const name = document.getElementById('modalPresetName').value.trim();
       if (!name) {
-        document.getElementById('presetModalErr').textContent = 'Lütfen profil için bir ad yazın.';
+        document.getElementById('presetModalErr').textContent = t('errProfileName');
         return;
       }
       const ed = readEditorMode();
@@ -1281,7 +1587,7 @@
       closeModals();
       await invoke('save_config', { newCfg: cfg });
       renderPresetsUI();
-      showFanMsg(`"${name}" profili oluşturuldu ve etkinleştirildi.`);
+      showFanMsg(t('msgProfileCreated', { name }));
       setTimeout(refreshAll, 700);
     }
     async function persistFanAutomation() {
@@ -1311,7 +1617,6 @@
       document.getElementById('pBarFan').checked = cfg.bar_show_fan;
       document.getElementById('pBarAi').checked = cfg.bar_show_ai;
       applyLang();
-      renderPresetsUI();
       restartTimer();
     }
     async function persistPrefs() {
@@ -1333,26 +1638,26 @@
     }
     async function toggleAutoStart(val) { await invoke('set_launch_at_login', { enable: val }); }
     async function loadTuning() {
-      const t = await invoke('get_ollama_tuning');
-      lastTuning = t;
-      document.getElementById('flashAttn').checked = t.flash_attention;
-      document.getElementById('kvCache').value = t.kv_cache_type;
-      document.getElementById('keepAlive').value = t.keep_alive;
-      document.getElementById('maxModels').value = t.max_loaded_models;
-      document.getElementById('numParallel').value = t.num_parallel;
-      renderEnvVerify(t);
+      const tCfg = await invoke('get_ollama_tuning');
+      lastTuning = tCfg;
+      document.getElementById('flashAttn').checked = tCfg.flash_attention;
+      document.getElementById('kvCache').value = tCfg.kv_cache_type;
+      document.getElementById('keepAlive').value = tCfg.keep_alive;
+      document.getElementById('maxModels').value = tCfg.max_loaded_models;
+      document.getElementById('numParallel').value = tCfg.num_parallel;
+      renderEnvVerify(tCfg);
     }
-    function renderEnvVerify(t) {
+    function renderEnvVerify(tCfg) {
       document.getElementById('envVerify').textContent = [
-        `OLLAMA_FLASH_ATTENTION   = ${t.flash_attention ? '1' : '0'}`,
-        `OLLAMA_KV_CACHE_TYPE     = ${t.kv_cache_type}`,
-        `OLLAMA_KEEP_ALIVE        = ${t.keep_alive}`,
-        `OLLAMA_MAX_LOADED_MODELS = ${t.max_loaded_models}`,
-        `OLLAMA_NUM_PARALLEL      = ${t.num_parallel}`
+        `OLLAMA_FLASH_ATTENTION   = ${tCfg.flash_attention ? '1' : '0'}`,
+        `OLLAMA_KV_CACHE_TYPE     = ${tCfg.kv_cache_type}`,
+        `OLLAMA_KEEP_ALIVE        = ${tCfg.keep_alive}`,
+        `OLLAMA_MAX_LOADED_MODELS = ${tCfg.max_loaded_models}`,
+        `OLLAMA_NUM_PARALLEL      = ${tCfg.num_parallel}`
       ].join('\n');
     }
     async function saveTuning(restart) {
-      const t = await invoke('set_ollama_tuning', {
+      const tCfg = await invoke('set_ollama_tuning', {
         tuning: {
           flash_attention: document.getElementById('flashAttn').checked,
           kv_cache_type: document.getElementById('kvCache').value,
@@ -1362,15 +1667,16 @@
         },
         restartOllama: restart
       });
-      lastTuning = t;
-      renderEnvVerify(t);
-      document.getElementById('tuningMsg').textContent = restart ? 'Kaydedildi ve Ollama yeniden başlatıldı.' : 'Ortam değişkenleri kaydedildi.';
+      lastTuning = tCfg;
+      renderEnvVerify(tCfg);
+      if (lastSnap) renderSnapshot(lastSnap);
+      document.getElementById('tuningMsg').textContent = restart ? t('msgSavedRestarted') : t('msgSavedOnly');
       setTimeout(() => document.getElementById('tuningMsg').textContent = '', 3500);
     }
     async function ctrlOllama(action) { await invoke('control_ollama', { action }); setTimeout(refreshAll, 1200); }
     async function copyFullReport() {
       await invoke('copy_text', { text: lastReport });
-      document.getElementById('copyMsg').textContent = 'Ayrıntılı durum raporu panoya kopyalandı.';
+      document.getElementById('copyMsg').textContent = t('msgCopiedReport');
       setTimeout(() => document.getElementById('copyMsg').textContent = '', 2500);
     }
     async function copyCmd(cmd) { await invoke('copy_text', { text: cmd }); }
