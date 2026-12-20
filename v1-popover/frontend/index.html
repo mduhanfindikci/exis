@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LocalAI Guard</title>
+  <title>EXIS</title>
   <style>
     :root {
       color-scheme: dark;
@@ -301,12 +301,13 @@
   <div class="topbar">
     <div class="brand-wrap">
       <div class="brand-logo" aria-hidden="true">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
-          <circle cx="12" cy="11" r="2.2"/>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="8.5"/>
+          <path d="M7.8 7.8l2.5 2.5M13.7 13.7l2.5 2.5M16.2 7.8l-2.5 2.5M10.3 13.7l-2.5 2.5"/>
+          <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
         </svg>
       </div>
-      <span class="brand">LocalAI Guard</span>
+      <span class="brand">EXIS</span>
       <span class="chip-pill" id="chipPill">Apple Silicon</span>
     </div>
     <div class="nav" role="tablist" aria-label="Main Tabs">
@@ -783,7 +784,7 @@
       <h3 id="fanPermTitle" data-i18n="fanPermTitle">Fan Kontrolü Yetki Bilgilendirmesi</h3>
       <p data-i18n="fanPermDesc">macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
       <div class="modal-box" style="font-size:11.5px;line-height:1.55" data-i18n-html="fanPermDetailsHtml">
-        <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div>
+        <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div>
         <div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
         <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div>
         <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
@@ -912,7 +913,7 @@
         btnCancel: 'İptal', btnConfirmClean: 'Seçilenleri Kapat ve Temizle',
         fanPermTitle: 'Fan Kontrolü Yetki Bilgilendirmesi',
         fanPermDesc: 'macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:',
-        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
+        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; 88°C acil soğutma ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
         btnDismiss: 'Vazgeç', btnAllowHelper: 'Anladım, İzin Ver',
         msgWaitAdmin: 'macOS yönetici izni bekleniyor...', msgHelperReady: 'Fan kontrolü etkinleştirildi. Artık şifresiz yönetebilirsiniz.',
         msgHelperErr: 'İptal edildi veya hata oluştu: {err}',
@@ -926,7 +927,7 @@
         msgCustomNeedHelper: 'Kaydedildi. Uygulamak için üstten "Etkinleştir..." butonuna tıklayın.',
         msgProfileDeleted: '"{name}" profili silindi.', msgProfileCreated: '"{name}" profili oluşturuldu ve etkinleştirildi.',
         customFixedName: 'Özel Sabit ({rpm} RPM)', customSensorName: 'Özel Sensör ({s}-{m}°C)',
-        repTitle: '=== LOCALAI GUARD DURUM RAPORU ===',
+        repTitle: '=== EXIS v2.0 DURUM RAPORU ===',
         repHw: 'Donanım     ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Depolama    ',
         repTemp: 'Sıcaklık    ', repCool: 'Soğutma     ', repEngines: 'AI Motorlar ', repLoaded: 'Aktif Model ',
         repInstalled: 'Kurulu Adet ', repPorts: 'Açık Portlar', repTuning: 'Ollama Ayar ', repTop: 'Ağır Uyg.   ', repAdvice: 'Değerlendirme',
@@ -1014,7 +1015,7 @@
         btnCancel: 'Cancel', btnConfirmClean: 'Quit Selected & Clean',
         fanPermTitle: 'Fan Control Permission Notice',
         fanPermDesc: 'Due to macOS security, modifying fan speed requires installing a minimal open-source helper once with administrator privileges:',
-        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/LocalAI Guard/localai-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces 88°C emergency override and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
+        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces 88°C emergency override and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
         btnDismiss: 'Cancel', btnAllowHelper: 'Understood, Authorize',
         msgWaitAdmin: 'Waiting for macOS administrator authorization...', msgHelperReady: 'Fan control enabled. No password required going forward.',
         msgHelperErr: 'Cancelled or error: {err}',
@@ -1028,7 +1029,7 @@
         msgCustomNeedHelper: 'Saved. Click "Enable..." above to apply hardware fan speed.',
         msgProfileDeleted: 'Deleted profile "{name}".', msgProfileCreated: 'Created and activated "{name}".',
         customFixedName: 'Custom Fixed ({rpm} RPM)', customSensorName: 'Custom Sensor ({s}-{m}°C)',
-        repTitle: '=== LOCALAI GUARD STATUS REPORT ===',
+        repTitle: '=== EXIS v2.0 STATUS REPORT ===',
         repHw: 'Hardware    ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Storage     ',
         repTemp: 'Temperature ', repCool: 'Cooling     ', repEngines: 'AI Engines  ', repLoaded: 'Loaded Model',
         repInstalled: 'Installed   ', repPorts: 'Open Ports  ', repTuning: 'Ollama Env  ', repTop: 'Top Apps    ', repAdvice: 'Assessment  ',
@@ -1114,7 +1115,7 @@
     }
 
     function changeTheme(mode) {
-      localStorage.setItem('lag_theme', mode);
+      localStorage.setItem('exis_theme', mode);
       applyTheme(mode);
     }
 
@@ -1600,7 +1601,7 @@
 
     // ---- PREFS & TUNING ----
     async function loadPrefs() {
-      const savedTheme = localStorage.getItem('lag_theme') || 'system';
+      const savedTheme = localStorage.getItem('exis_theme') || localStorage.getItem('lag_theme') || 'system';
       applyTheme(savedTheme);
       document.getElementById('pTheme').value = savedTheme;
 

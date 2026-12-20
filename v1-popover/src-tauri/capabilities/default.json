@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for LocalAI Guard",
+  "description": "Default capabilities for EXIS",
   "windows": ["main"],
   "permissions": ["core:default"]
 }

@@ -15,7 +15,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WindowEvent};
 
-const HELPER_INSTALL_PATH: &str = "/Library/Application Support/LocalAI Guard/localai-fan-helper";
+const HELPER_INSTALL_PATH: &str = "/Library/Application Support/EXIS/exis-fan-helper";
 
 // ==================== PERSISTENT CONFIG & FAN PRESETS ====================
 
@@ -55,7 +55,7 @@ fn default_presets() -> Vec<FanPreset> {
         },
         FanPreset {
             id: "ai_cool".into(),
-            name: "AI Soğutma (Sensör 52-78°C)".into(),
+            name: "Dengeli Eğri (52-78°C)".into(),
             mode: "sensor".into(),
             fixed_rpm: 3000,
             sensor_name: "CPU Core Average".into(),
@@ -126,12 +126,22 @@ impl AppConfig {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
         PathBuf::from(home)
             .join(".config")
+            .join("exis")
+            .join("config.json")
+    }
+
+    fn legacy_path() -> PathBuf {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home)
+            .join(".config")
             .join("localai-guard")
             .join("config.json")
     }
 
     fn load() -> Self {
-        let mut cfg = fs::read_to_string(Self::path())
+        let raw = fs::read_to_string(Self::path())
+            .or_else(|_| fs::read_to_string(Self::legacy_path()));
+        let mut cfg = raw
             .ok()
             .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
             .unwrap_or_default();
@@ -1057,7 +1067,7 @@ fn is_system_process(raw: &str) -> bool {
         "notifyd", "powerd", "thermald", "universalcontrol", "biomed",
         "wallpaper", "corespotlightd", "screencaptureui", "intelligenceplatformd",
         "triald", "contextstored", "routined", "suggestd", "knowledge-agent",
-        "localai-guard", "gemini", "finder",
+        "exis", "localai-guard", "gemini", "finder",
     ];
     SYS.iter().any(|p| l.starts_with(p))
 }
@@ -1116,7 +1126,7 @@ fn fmt_bytes_short(bytes: u64) -> String {
 
 fn launch_agent_path() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.localai-guard.plist")
+    PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.exis.plist")
 }
 
 fn is_launch_at_login() -> bool {
@@ -1134,13 +1144,13 @@ fn set_launch_at_login_impl(enable: bool) {
         let _ = fs::remove_file(&plist);
         return;
     }
-    let app_bin = PathBuf::from("/Applications/LocalAI Guard.app/Contents/MacOS/localai-guard-app");
+    let app_bin = PathBuf::from("/Applications/EXIS.app/Contents/MacOS/exis");
     let exe_path = if app_bin.exists() { app_bin } else { std::env::current_exe().unwrap_or(app_bin) };
     if let Some(parent) = plist.parent() {
         let _ = fs::create_dir_all(parent);
     }
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.mduhanfindikci.localai-guard</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>{}</string>\n    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.mduhanfindikci.exis</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>{}</string>\n    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n",
         exe_path.to_string_lossy()
     );
     let _ = fs::write(&plist, content);
@@ -1337,13 +1347,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
 }
 
 fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f64>, fan_rpm: Option<u32>, active_ai: usize) -> String {
-    let dot = if ram_pct >= 88.0 || temp_c.unwrap_or(0.0) >= 85.0 {
-        "🔴"
-    } else if ram_pct >= 72.0 || temp_c.unwrap_or(0.0) >= 70.0 {
-        "🟡"
-    } else {
-        "🟢"
-    };
+    let alert = ram_pct >= 88.0 || temp_c.unwrap_or(0.0) >= 85.0;
     let mut parts = Vec::new();
     if cfg.bar_show_ram { parts.push(format!("{:.0}%", ram_pct)); }
     if cfg.bar_show_temp {
@@ -1356,7 +1360,13 @@ fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f64>, fan_rpm
         if let Some(rpm) = fan_rpm { parts.push(format!("{}rpm", rpm)); }
     }
     if cfg.bar_show_ai && active_ai > 0 { parts.push(format!("{} AI", active_ai)); }
-    if parts.is_empty() { dot.into() } else { format!("{} {}", dot, parts.join(" · ")) }
+    if parts.is_empty() {
+        if alert { "!".into() } else { String::new() }
+    } else if alert {
+        format!("! {}", parts.join(" · "))
+    } else {
+        parts.join(" · ")
+    }
 }
 
 fn read_launchctl_env(key: &str) -> String {
@@ -1444,17 +1454,17 @@ fn install_fan_helper() -> Result<bool, String> {
         .and_then(|d| fs::canonicalize(d).ok())
         .ok_or_else(|| "Uygulama dizini doğrulanamadı.".to_string())?;
 
-    let candidate = exe_dir.join("localai-fan-helper");
+    let candidate = exe_dir.join("exis-fan-helper");
     let meta = fs::symlink_metadata(&candidate).map_err(|_| {
-        "Paket içi localai-fan-helper dosyası bulunamadı. Önce 'cargo build --bin localai-fan-helper' çalıştırın."
+        "Paket içi exis-fan-helper dosyası bulunamadı. Önce 'cargo build --bin exis-fan-helper' çalıştırın."
             .to_string()
     })?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err("Güvenlik ihlali: localai-fan-helper geçerli bir normal dosya değil.".into());
+        return Err("Güvenlik ihlali: exis-fan-helper geçerli bir normal dosya değil.".into());
     }
 
     let src = fs::canonicalize(&candidate)
-        .map_err(|_| "localai-fan-helper dosya yolu doğrulanamadı.".to_string())?;
+        .map_err(|_| "exis-fan-helper dosya yolu doğrulanamadı.".to_string())?;
     if !src.starts_with(&exe_dir) {
         return Err("Güvenlik ihlali: yardımcı dosya uygulama paketi dışında.".into());
     }
@@ -1467,7 +1477,7 @@ fn install_fan_helper() -> Result<bool, String> {
     }
 
     let src_sh = src_raw.replace('\'', "'\\''");
-    let dst_dir = "/Library/Application Support/LocalAI Guard";
+    let dst_dir = "/Library/Application Support/EXIS";
     let shell_cmd = format!(
         "mkdir -p '{}' && chown root:wheel '{}' && chmod 755 '{}' && cp '{}' '{}' && chown root:wheel '{}' && chmod 4755 '{}'",
         dst_dir, dst_dir, dst_dir, src_sh, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH, HELPER_INSTALL_PATH
@@ -1546,7 +1556,7 @@ fn find_ollama_launch_agent() -> Option<(String, PathBuf)> {
             continue;
         }
         let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-        if !fname.contains("ollama") || fname.contains("localai-guard") {
+        if !fname.contains("ollama") || fname.contains("localai-guard") || fname.contains("exis") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&path) else { continue; };
@@ -1792,10 +1802,10 @@ fn main() {
 
             // Clean Native Right-Click Tray Menu (EN/TR)
             let is_en = initial_cfg.lang.eq_ignore_ascii_case("en");
-            let show_i = MenuItem::with_id(app, "show", if is_en { "Show / Hide LocalAI Guard" } else { "LocalAI Guard'ı Göster / Gizle" }, true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", if is_en { "Show / Hide EXIS" } else { "EXIS'i Göster / Gizle" }, true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let fan_auto = MenuItem::with_id(app, "fan_auto", if is_en { "Fan: Automatic (macOS)" } else { "Fan: Otomatik (macOS)" }, true, None::<&str>)?;
-            let fan_ai = MenuItem::with_id(app, "fan_ai", if is_en { "Fan: AI Cooling" } else { "Fan: AI Soğutma" }, true, None::<&str>)?;
+            let fan_ai = MenuItem::with_id(app, "fan_ai", if is_en { "Fan: Balanced Curve" } else { "Fan: Dengeli Eğri" }, true, None::<&str>)?;
             let fan_max = MenuItem::with_id(app, "fan_max", if is_en { "Fan: Full Blast" } else { "Fan: Tam Patlama" }, true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let clean_i = MenuItem::with_id(app, "clean", if is_en { "Clean Memory (Background + AI)" } else { "Belleği Temizle (Arka Plan + AI)" }, true, None::<&str>)?;
@@ -1804,7 +1814,7 @@ fn main() {
             let prefs_i = MenuItem::with_id(app, "prefs", if is_en { "Preferences..." } else { "Tercihler..." }, true, None::<&str>)?;
             let act_i = MenuItem::with_id(app, "activity", if is_en { "Activity Monitor" } else { "Etkinlik Monitörü" }, true, None::<&str>)?;
             let sep4 = PredefinedMenuItem::separator(app)?;
-            let quit_i = MenuItem::with_id(app, "quit", if is_en { "Quit LocalAI Guard" } else { "LocalAI Guard'ı Kapat" }, true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", if is_en { "Quit EXIS" } else { "EXIS'i Kapat" }, true, None::<&str>)?;
 
             let tray_menu = Menu::with_items(
                 app,
@@ -1817,8 +1827,14 @@ fn main() {
                 ],
             )?;
 
+            let tray_img = tauri::image::Image::new(
+                include_bytes!("../icons/tray-template.rgba"),
+                36,
+                36,
+            );
             let _tray = TrayIconBuilder::with_id("main-tray")
-                .title("🟢 ...")
+                .icon_templated(tray_img)
+                .title("")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| {
@@ -1959,7 +1975,7 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running LocalAI Guard");
+        .expect("error while running EXIS");
 }
 
 #[cfg(test)]

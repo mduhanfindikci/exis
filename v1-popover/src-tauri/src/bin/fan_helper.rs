@@ -157,7 +157,7 @@ fn decode_rpm(bytes: &[u8; 32], size: u32, dtype: u32) -> u32 {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage: localai-fan-helper <auto|set> <fan_index> [rpm]");
+        eprintln!("Usage: exis-fan-helper <auto|set> <fan_index> [rpm]");
         process::exit(2);
     }
     let cmd = args[1].as_str();
