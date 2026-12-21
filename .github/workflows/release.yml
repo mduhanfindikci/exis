@@ -42,7 +42,7 @@ jobs:
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Generate SLSA Build Provenance attestation
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/EXIS-v*-AppleSilicon.dmg
