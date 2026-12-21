@@ -1,6 +1,15 @@
 # Changelog
 
 
+
+## [2.2.0] - 2026-12-21
+
+### Dependencies & Reliability
+- Migrated local HTTP probing (`Ollama` & `LM Studio`) from `ureq 2.x` to `ureq 3.x` with `Agent::config_builder().timeout_global(...)` and explicit `Body::read_to_string()`.
+- Upgraded `sysinfo` from `0.33` to `0.40.x` with `Result`-safe initialization and disk iteration, reducing lockfile footprint and improving macOS memory reporting accuracy.
+- Updated GitHub Actions toolchain (`actions/checkout` v7, `actions/cache` v6, `actions/attest-build-provenance` v4) and raised macOS CI timeout for cold Rust builds.
+- Removed temporary Dependabot `semver-major` ignore rules for `ureq` and `sysinfo`.
+
 ## [2.1.0] - 2026-12-21
 
 ### Hardware Safety & Reliability
