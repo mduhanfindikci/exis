@@ -2,6 +2,13 @@
 
 
 
+
+## [2.3.0] - 2026-12-21
+
+### Telemetry & Release Automation
+- Added non-privileged Apple Silicon GPU telemetry (`gpu_model`, `gpu_utilization_pct`, `gpu_vram_used_bytes`) via `ioreg` `AGXAccelerator` to `SystemSnapshot`.
+- Added automated `update-homebrew` job to `release.yml` gated on `HOMEBREW_TAP_TOKEN` for `v*` tags.
+
 ## [2.2.0] - 2026-12-21
 
 ### Dependencies & Reliability
