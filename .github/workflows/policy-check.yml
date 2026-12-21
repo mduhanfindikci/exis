@@ -14,7 +14,7 @@ jobs:
     name: Version, CSP & Dependency Policy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify single source of truth for version
         run: |
