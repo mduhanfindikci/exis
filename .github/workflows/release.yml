@@ -25,7 +25,7 @@ jobs:
         with:
           workspaces: "app/src-tauri -> target"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-tauri
           key: tauri-cli-v2-${{ runner.os }}-${{ runner.arch }}
