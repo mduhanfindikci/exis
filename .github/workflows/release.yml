@@ -94,17 +94,7 @@ jobs:
           BRANCH="chore/cask-exis-${TAG_NAME}"
           git checkout -B "$BRANCH" origin/main
 
-          python3 - "$VERSION" "$ACTUAL_SHA" <<'PY'
-          import re, sys
-          from pathlib import Path
-          v, h = sys.argv[1], sys.argv[2]
-          p = Path("Casks/exis.rb")
-          t = p.read_text("utf-8")
-          t, n1 = re.subn(r'version\s+"[^"]+"', f'version "{v}"', t, count=1)
-          t, n2 = re.subn(r'sha256\s+"[^"]+"', f'sha256 "{h}"', t, count=1)
-          assert n1 == 1 and n2 == 1, f"Casks/exis.rb mismatch (n1={n1}, n2={n2})"
-          p.write_text(t, "utf-8")
-          PY
+          python3 -c 'import re, sys; from pathlib import Path; v, h = sys.argv[1], sys.argv[2]; q = chr(34); p = Path("Casks/exis.rb"); t = p.read_text("utf-8"); t, n1 = re.subn(r"version\s+" + q + "[^" + q + "]+" + q, f"version {q}{v}{q}", t, count=1); t, n2 = re.subn(r"sha256\s+" + q + "[^" + q + "]+" + q, f"sha256 {q}{h}{q}", t, count=1); assert n1 == 1 and n2 == 1, f"Casks/exis.rb mismatch ({n1}, {n2})"; p.write_text(t, "utf-8")' "$VERSION" "$ACTUAL_SHA"
 
           grep -q "version \"${VERSION}\"" Casks/exis.rb
           grep -q "sha256 \"${ACTUAL_SHA}\"" Casks/exis.rb
