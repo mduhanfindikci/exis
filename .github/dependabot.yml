@@ -1,11 +1,6 @@
 version: 2
 updates:
   - package-ecosystem: "cargo"
-    ignore:
-      - dependency-name: "ureq"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "sysinfo"
-        update-types: ["version-update:semver-major"]
     directory: "/app/src-tauri"
     schedule:
       interval: "weekly"

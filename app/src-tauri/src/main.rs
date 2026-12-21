@@ -1474,25 +1474,28 @@ fn probe_port(name: &str, port: u16) -> PortStatus {
     }
 }
 
+fn local_http_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .new_agent()
+}
+
 fn fetch_ollama_loaded() -> Result<Vec<OllamaModel>, ()> {
-    let resp = ureq::get("http://127.0.0.1:11434/api/ps")
-        .timeout(Duration::from_millis(220))
-        .call()
+    let resp = local_http_agent(Duration::from_millis(220)).get("http://127.0.0.1:11434/api/ps").call()
         .map_err(|_| ())?;
-    let body = resp.into_string().map_err(|_| ())?;
+    let body = resp.into_body().read_to_string().map_err(|_| ())?;
     let parsed: OllamaPsResponse = serde_json::from_str(&body).map_err(|_| ())?;
     Ok(parsed.models)
 }
 
 fn fetch_installed_models() -> Vec<InstalledModel> {
-    let Ok(resp) = ureq::get("http://127.0.0.1:11434/api/tags")
-        .timeout(Duration::from_millis(220))
-        .call()
+    let Ok(resp) = local_http_agent(Duration::from_millis(220)).get("http://127.0.0.1:11434/api/tags").call()
     else {
         return Vec::new();
     };
     let mut models = resp
-        .into_string()
+        .into_body().read_to_string()
         .ok()
         .and_then(|b| serde_json::from_str::<OllamaTagsResponse>(&b).ok())
         .map(|r| r.models)
@@ -1502,11 +1505,9 @@ fn fetch_installed_models() -> Vec<InstalledModel> {
 }
 
 fn fetch_lm_studio_models() -> Option<Vec<String>> {
-    let resp = ureq::get("http://127.0.0.1:1234/v1/models")
-        .timeout(Duration::from_millis(180))
-        .call()
+    let resp = local_http_agent(Duration::from_millis(180)).get("http://127.0.0.1:1234/v1/models").call()
         .ok()?;
-    let body = resp.into_string().ok()?;
+    let body = resp.into_body().read_to_string().ok()?;
     let parsed: OpenAiModelsResponse = serde_json::from_str(&body).ok()?;
     Some(parsed.data.into_iter().map(|m| m.id).collect())
 }
@@ -1621,10 +1622,7 @@ fn unload_ollama_impl() -> usize {
     let mut count = 0;
     for m in models {
         let payload = serde_json::json!({ "model": m.name, "keep_alive": 0 }).to_string();
-        if ureq::post("http://127.0.0.1:11434/api/generate")
-            .set("Content-Type", "application/json")
-            .timeout(Duration::from_secs(3))
-            .send_string(&payload)
+        if local_http_agent(Duration::from_secs(3)).post("http://127.0.0.1:11434/api/generate").header("Content-Type", "application/json").send(payload.as_str())
             .is_ok()
         {
             count += 1;
@@ -1636,14 +1634,14 @@ fn unload_ollama_impl() -> usize {
 fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool, thermal_state: String) -> SystemSnapshot {
     static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<System>> = std::sync::OnceLock::new();
     let sys_mutex = SNAPSHOT_SYS.get_or_init(|| {
-        let mut s = System::new_all();
+        let mut s = System::new_all().expect("failed to initialize sysinfo::System");
         thread::sleep(Duration::from_millis(120));
         s.refresh_cpu_usage();
         Mutex::new(s)
     });
     let mut sys = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
     sys.refresh_all();
-    let disks = Disks::new_with_refreshed_list();
+    let disks = Disks::new_with_refreshed_list().ok();
 
     let total_mem = sys.total_memory();
     let used_mem = sys.used_memory();
@@ -1658,7 +1656,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
     let os_version = read_os_version();
 
     let (mut ssd_avail, mut ssd_total) = (0u64, 0u64);
-    for d in disks.list() {
+    for d in disks.iter().flat_map(|ds| ds.iter()) {
         if d.mount_point() == Path::new("/") {
             ssd_avail = d.available_space();
             ssd_total = d.total_space();
@@ -1843,9 +1841,14 @@ fn read_launchctl_env(key: &str) -> String {
 }
 
 fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
-    let mut sys = System::new();
-    sys.refresh_memory();
-    let before_avail = sys.available_memory();
+    let mut sys = System::new().ok();
+    let before_avail = sys
+        .as_mut()
+        .map(|s| {
+            s.refresh_memory();
+            s.available_memory()
+        })
+        .unwrap_or(0);
 
     let unloaded_models = if unload_models { unload_ollama_impl() } else { 0 };
     let mut closed = Vec::new();
@@ -1859,8 +1862,13 @@ fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
     if !closed.is_empty() || unloaded_models > 0 {
         thread::sleep(Duration::from_millis(1600));
     }
-    sys.refresh_memory();
-    let after_avail = sys.available_memory();
+    let after_avail = sys
+        .as_mut()
+        .map(|s| {
+            s.refresh_memory();
+            s.available_memory()
+        })
+        .unwrap_or(before_avail);
     let reclaimed_bytes = after_avail.saturating_sub(before_avail);
 
     CleanResult {
@@ -2424,7 +2432,7 @@ fn main() {
             // Live Background Watchdog: Menu Bar Title + Sensor Fan Curve + AI Auto-Cooling + 88°C Safety Lock
             let handle = app.handle().clone();
             thread::spawn(move || {
-                let mut sys = System::new();
+                let Ok(mut sys) = System::new() else { return; };
                 loop {
                     let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     sys.refresh_memory();
