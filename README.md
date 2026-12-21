@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mduhanfindikci/exis/actions/workflows/ci.yml/badge.svg)](https://github.com/mduhanfindikci/exis/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mduhanfindikci/exis?color=0a84ff)](https://github.com/mduhanfindikci/exis/releases/latest)
-[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple)](https://github.com/mduhanfindikci/exis/releases)
+[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple)](https://github.com/mduhanfindikci/exis/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **Unified Memory, Thermal & Local AI Control Center for Apple Silicon Macs.**
@@ -44,7 +44,7 @@ The Homebrew Cask verifies the release `SHA-256` checksum and clears the macOS q
 
 ### Option 2: Direct Download (`.dmg`)
 
-1. Download **`EXIS-v2.0.1-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases).
+1. Download **`EXIS-v<latest>-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases/latest).
 2. Verify integrity (recommended):
    ```bash
    shasum -a 256 -c SHA256SUMS.txt

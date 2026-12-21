@@ -369,6 +369,10 @@ struct CleanResult {
 #[derive(Serialize, Clone)]
 struct SystemSnapshot {
     chip_name: String,
+    gpu_model: String,
+    gpu_utilization_pct: Option<f32>,
+    gpu_unified_mem_bytes: Option<u64>,
+    gpu_updated_at_epoch: Option<u64>,
     model_id: String,
     os_version: String,
     total_mem: u64,
@@ -1452,6 +1456,172 @@ fn read_sysctl(key: &str) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+struct GpuTelemetry {
+    model: String,
+    utilization_pct: Option<f32>,
+    unified_mem_bytes: Option<u64>,
+    updated_at_epoch: Option<u64>,
+}
+
+fn is_ioreg_delim(b: u8) -> bool {
+    matches!(b, b',' | b'}' | b' ' | b'\t' | b'\r' | b'\n' | b';')
+}
+
+fn extract_ioreg_number_str<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
+    let quoted = format!("\"{key}\"");
+    let mut search_from = 0;
+    while let Some(pos) = raw[search_from..].find(&quoted) {
+        let after_key = &raw[search_from + pos + quoted.len()..];
+        let trimmed = after_key.trim_start_matches([' ', '\t']);
+        if let Some(after_eq) = trimmed.strip_prefix('=') {
+            let val_start = after_eq.trim_start_matches([' ', '\t']);
+            let mut end = 0;
+            let bytes = val_start.as_bytes();
+            while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
+                end += 1;
+            }
+            if end > 0 && (end == bytes.len() || is_ioreg_delim(bytes[end])) {
+                return Some(&val_start[..end]);
+            }
+        }
+        search_from += pos + quoted.len();
+    }
+    None
+}
+
+fn extract_ioreg_f32(raw: &str, key: &str) -> Option<f32> {
+    let num = extract_ioreg_number_str(raw, key)?;
+    let parsed = num.parse::<f32>().ok()?;
+    if parsed.is_finite() { Some(parsed) } else { None }
+}
+
+fn extract_ioreg_u64(raw: &str, key: &str) -> Option<u64> {
+    let num = extract_ioreg_number_str(raw, key)?;
+    if num.contains('.') {
+        return None;
+    }
+    num.parse::<u64>().ok()
+}
+
+fn parse_ioreg_gpu_output(raw: &str, updated_at_epoch: Option<u64>) -> GpuTelemetry {
+    let mut model = String::new();
+    for line in raw.lines() {
+        if let Some(pos) = line.find("\"model\"") {
+            let rest = line[pos + "\"model\"".len()..].trim_start();
+            if let Some(after_eq) = rest.strip_prefix('=') {
+                let cleaned = after_eq
+                    .trim()
+                    .trim_start_matches('<')
+                    .trim_end_matches('>')
+                    .trim()
+                    .trim_matches('"')
+                    .trim();
+                if !cleaned.is_empty() && !cleaned.contains("AGX") {
+                    model = cleaned.to_string();
+                    break;
+                }
+            }
+        }
+    }
+
+    let utilization_pct = extract_ioreg_f32(raw, "Device Utilization %")
+        .or_else(|| extract_ioreg_f32(raw, "GPU Activity(%)"))
+        .map(|v| v.clamp(0.0, 100.0));
+
+    let unified_mem_bytes = extract_ioreg_u64(raw, "In use system memory")
+        .or_else(|| extract_ioreg_u64(raw, "Alloc system memory"))
+        .or_else(|| extract_ioreg_u64(raw, "VRAM,totalMB").map(|mb| mb.saturating_mul(1024 * 1024)));
+
+    GpuTelemetry {
+        model: if model.is_empty() { "Apple Silicon GPU".into() } else { model },
+        utilization_pct,
+        unified_mem_bytes,
+        updated_at_epoch,
+    }
+}
+
+fn run_ioreg_with_timeout(timeout: Duration) -> Option<String> {
+    let mut child = Command::new("/usr/sbin/ioreg")
+        .args(["-r", "-c", "AGXAccelerator", "-d", "1"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = std::io::Read::read_to_string(&mut stdout, &mut buf);
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let output = reader.join().unwrap_or_default();
+                return if status.success() { Some(output) } else { None };
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return None;
+            }
+        }
+    }
+}
+
+fn read_apple_gpu_telemetry() -> GpuTelemetry {
+    const GPU_CACHE_TTL: Duration = Duration::from_secs(5);
+    static GPU_CACHE: std::sync::OnceLock<Mutex<Option<(Instant, GpuTelemetry)>>> =
+        std::sync::OnceLock::new();
+
+    let cache = GPU_CACHE.get_or_init(|| Mutex::new(None));
+    let previous = {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ts, ref cached)) = *guard {
+            if ts.elapsed() < GPU_CACHE_TTL {
+                return cached.clone();
+            }
+            Some(cached.clone())
+        } else {
+            None
+        }
+    };
+
+    let now_epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs());
+
+    let fresh = match run_ioreg_with_timeout(Duration::from_millis(500)) {
+        Some(raw) => parse_ioreg_gpu_output(&raw, now_epoch),
+        None => {
+            return previous.unwrap_or_else(|| GpuTelemetry {
+                model: "Apple Silicon GPU".into(),
+                utilization_pct: None,
+                unified_mem_bytes: None,
+                updated_at_epoch: None,
+            });
+        }
+    };
+
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some((Instant::now(), fresh.clone()));
+    fresh
+}
+
 fn read_os_version() -> String {
     let ver = Command::new("sw_vers")
         .args(["-productVersion"])
@@ -1651,6 +1821,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
     let cpu_pct = sys.global_cpu_usage();
     let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
 
+    let gpu_telemetry = read_apple_gpu_telemetry();
     let chip_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Apple Silicon".into());
     let model_id = read_sysctl("hw.model");
     let os_version = read_os_version();
@@ -1779,6 +1950,10 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
 
     SystemSnapshot {
         chip_name,
+        gpu_model: gpu_telemetry.model,
+        gpu_utilization_pct: gpu_telemetry.utilization_pct,
+        gpu_unified_mem_bytes: gpu_telemetry.unified_mem_bytes,
+        gpu_updated_at_epoch: gpu_telemetry.updated_at_epoch,
         model_id,
         os_version,
         total_mem,
@@ -2483,6 +2658,64 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_parser_handles_missing_sensor_without_panic() {
+        let g = super::parse_ioreg_gpu_output("", Some(1_700_000_000));
+        assert_eq!(g.model, "Apple Silicon GPU");
+        assert_eq!(g.utilization_pct, None);
+        assert_eq!(g.unified_mem_bytes, None);
+        assert_eq!(g.updated_at_epoch, Some(1_700_000_000));
+    }
+
+    #[test]
+    fn gpu_parser_missing_utilization_is_none_not_zero() {
+        let raw = "\"model\" = <\"Apple M4\">\n\"PerformanceStatistics\" = {\"In use system memory\"=2147483648}";
+        let g = super::parse_ioreg_gpu_output(raw, Some(100));
+        assert_eq!(g.model, "Apple M4");
+        assert_eq!(g.utilization_pct, None);
+        assert_eq!(g.unified_mem_bytes, Some(2_147_483_648));
+    }
+
+    #[test]
+    fn gpu_parser_reads_m1_to_m4_performance_statistics_dict() {
+        let raw = r#"
+          +-o AGXAcceleratorG16G  <class AGXAcceleratorG16G>
+            {
+              "model" = <"Apple M4 Pro">
+              "PerformanceStatistics" = {"Device Utilization %"=42,"In use system memory"=1073741824,"Renderer Utilization %"=18}
+            }
+        "#;
+        let g = super::parse_ioreg_gpu_output(raw, Some(555));
+        assert_eq!(g.model, "Apple M4 Pro");
+        assert_eq!(g.utilization_pct, Some(42.0));
+        assert_eq!(g.unified_mem_bytes, Some(1_073_741_824));
+        assert_eq!(g.updated_at_epoch, Some(555));
+    }
+
+    #[test]
+    fn gpu_parser_converts_vram_mb_fallback_to_bytes() {
+        let raw = "\"model\" = \"Apple M2\"\n\"GPU Activity(%)\" = 63.5\n\"VRAM,totalMB\" = 4096\n";
+        let g = super::parse_ioreg_gpu_output(raw, None);
+        assert_eq!(g.model, "Apple M2");
+        assert_eq!(g.utilization_pct, Some(63.5));
+        assert_eq!(g.unified_mem_bytes, Some(4096 * 1024 * 1024));
+    }
+
+    #[test]
+    fn gpu_parser_rejects_corrupt_or_negative_values() {
+        let raw = "\"PerformanceStatistics\" = {\"Device Utilization %\"=-12,\"In use system memory\"=99abc}";
+        let g = super::parse_ioreg_gpu_output(raw, Some(1));
+        assert_eq!(g.utilization_pct, None);
+        assert_eq!(g.unified_mem_bytes, None);
+    }
+
+    #[test]
+    fn gpu_parser_clamps_out_of_range_utilization() {
+        let raw = "\"PerformanceStatistics\" = {\"Device Utilization %\"=145}";
+        let g = super::parse_ioreg_gpu_output(raw, Some(1));
+        assert_eq!(g.utilization_pct, Some(100.0));
+    }
 
     #[test]
     fn ollama_tuning_rejects_untrusted_values() {
