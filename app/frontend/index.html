@@ -21,12 +21,12 @@
       <span class="chip-pill" id="chipPill">Apple Silicon</span>
     </div>
     <div class="nav" role="tablist" aria-label="Main Tabs">
-      <button class="nav-btn active" role="tab" data-tab="cockpit" onclick="openTab('cockpit')" id="tCockpit" data-i18n="tCockpit">Kokpit</button>
-      <button class="nav-btn" role="tab" data-tab="fan" onclick="openTab('fan')" id="tFan" data-i18n="tFan">Fan Kontrolü</button>
-      <button class="nav-btn" role="tab" data-tab="models" onclick="openTab('models')" id="tModels" data-i18n="tModels">Modeller</button>
-      <button class="nav-btn" role="tab" data-tab="tuning" onclick="openTab('tuning')" id="tTuning" data-i18n="tTuning">AI Ayarları</button>
-      <button class="nav-btn" role="tab" data-tab="debug" onclick="openTab('debug')" id="tDebug" data-i18n="tDebug">Debug & Rapor</button>
-      <button class="nav-btn" role="tab" data-tab="prefs" onclick="openTab('prefs')" id="tPrefs" data-i18n="tPrefs">Tercihler</button>
+      <button class="nav-btn active" role="tab" data-tab="cockpit" id="tCockpit" data-i18n="tCockpit" data-ev="ev-1">Kokpit</button>
+      <button class="nav-btn" role="tab" data-tab="fan" id="tFan" data-i18n="tFan" data-ev="ev-2">Fan Kontrolü</button>
+      <button class="nav-btn" role="tab" data-tab="models" id="tModels" data-i18n="tModels" data-ev="ev-3">Modeller</button>
+      <button class="nav-btn" role="tab" data-tab="tuning" id="tTuning" data-i18n="tTuning" data-ev="ev-4">AI Ayarları</button>
+      <button class="nav-btn" role="tab" data-tab="debug" id="tDebug" data-i18n="tDebug" data-ev="ev-5">Debug & Rapor</button>
+      <button class="nav-btn" role="tab" data-tab="prefs" id="tPrefs" data-i18n="tPrefs" data-ev="ev-6">Tercihler</button>
     </div>
   </div>
 
@@ -50,10 +50,10 @@
                 </div>
               </div>
               <svg class="chart" id="ramChart" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
-              <div class="row" style="margin-top:4px;padding-bottom:0">
-                <span class="muted">Swap: <strong style="color:var(--text-strong)" id="swapVal">0 MB</strong></span>
-                <span class="muted">GPU Max: <strong style="color:var(--text-strong)" id="gpuVal">-- GB</strong></span>
-                <span class="muted">CPU: <strong style="color:var(--text-strong)" id="cpuVal">--%</strong></span>
+              <div class="row u-s1">
+                <span class="muted">Swap: <strong id="swapVal" class="u-s2">0 MB</strong></span>
+                <span class="muted">GPU Max: <strong id="gpuVal" class="u-s2">-- GB</strong></span>
+                <span class="muted">CPU: <strong id="cpuVal" class="u-s2">--%</strong></span>
               </div>
             </div>
 
@@ -65,7 +65,7 @@
               <div class="temp-box">
                 <div class="temp-num" id="bigTemp">--°C</div>
                 <div class="temp-state b-cool" id="tempState">Serin</div>
-                <div class="muted" style="margin-top:7px" id="ssdMini">SSD: -- GB</div>
+                <div class="muted u-s3" id="ssdMini">SSD: -- GB</div>
               </div>
             </div>
           </div>
@@ -76,20 +76,20 @@
               <span data-i18n="fanTitle">Fan & Soğutma</span>
               <span class="muted" id="fanRange">-- — -- RPM</span>
             </div>
-            <div class="row" style="padding:2px 0 4px">
-              <div style="display:flex;align-items:center;gap:8px;min-width:0">
-                <svg class="ico-lg" style="color:var(--muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <div class="row u-s4">
+              <div class="u-s5">
+                <svg class="ico-lg u-s6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <circle cx="12" cy="12" r="2.2"/>
                   <path d="M12 9.8C12 6 15.5 3.5 17 5s-1 5-3 6M14.2 12c3.8 0 6.3 3.5 4.8 5s-5-1-6-3M12 14.2c0 3.8-3.5 6.3-5 4.8s1-5 3-6M9.8 12C6 12 3.5 8.5 5 7s5 1 6 3"/>
                 </svg>
                 <strong id="fanName">Exhaust</strong>
-                <span style="font-size:14px;font-weight:600;color:var(--text-strong)" id="fanRpm">-- RPM</span>
+                <span id="fanRpm" class="u-s7">-- RPM</span>
               </div>
               <span class="badge b-norm" id="fanModeBadge">Otomatik</span>
             </div>
-            <div class="row" style="margin-top:4px;padding-top:5px;padding-bottom:0;border-top:1px solid var(--border-soft)">
-              <span class="muted"><span data-i18n="lblCockpitAutoSwitch">Otomatik Geçiş</span>: <strong style="color:var(--text-strong)" id="cockpitAutoSwitch">—</strong></span>
-              <span class="muted"><span data-i18n="lblCockpitThermal">Termal Koruma</span>: <strong style="color:var(--text-strong)" id="cockpitThermalGuard">—</strong></span>
+            <div class="row u-s8">
+              <span class="muted"><span data-i18n="lblCockpitAutoSwitch">Otomatik Geçiş</span>: <strong id="cockpitAutoSwitch" class="u-s2">—</strong></span>
+              <span class="muted"><span data-i18n="lblCockpitThermal">Termal Koruma</span>: <strong id="cockpitThermalGuard" class="u-s2">—</strong></span>
             </div>
           </div>
 
@@ -97,17 +97,17 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="enginesTitle">Yerel AI Motorları & Bellek Yönetimi</span>
-              <div style="display:flex;gap:6px">
-                <button class="btn btn-sm" id="unloadBtn" onclick="unloadOllama()" data-i18n="btnUnload">AI Modelini Temizle</button>
-                <button class="btn primary btn-sm" id="cleanMemBtn" onclick="openCleanModal()" data-i18n="btnCleanMem">Belleği Temizle</button>
+              <div class="u-s9">
+                <button class="btn btn-sm" id="unloadBtn" data-i18n="btnUnload" data-ev="ev-7">AI Modelini Temizle</button>
+                <button class="btn primary btn-sm" id="cleanMemBtn" data-i18n="btnCleanMem" data-ev="ev-8">Belleği Temizle</button>
               </div>
             </div>
             <div id="enginesList" class="muted" data-i18n="scanning">Taranıyor...</div>
-            <div class="muted" id="cleanFeedback" style="margin-top:6px"></div>
+            <div class="muted u-s10" id="cleanFeedback"></div>
           </div>
 
           <!-- TOP APPS -->
-          <div class="card" style="flex:1">
+          <div class="card u-s11">
             <div class="card-title">
               <span data-i18n="topAppsTitle">En Çok RAM Kullanan Uygulamalar</span>
               <span class="muted" id="cleanPreviewNote">Sistem gizli</span>
@@ -132,7 +132,7 @@
                   </tr>
                 </thead>
                 <tbody id="sensorBody">
-                  <tr><td colspan="2" class="muted" style="padding:12px" data-i18n="readingSensors">Sensörler okunuyor...</td></tr>
+                  <tr><td colspan="2" class="muted u-s12" data-i18n="readingSensors">Sensörler okunuyor...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -143,11 +143,11 @@
 
     <!-- 2. FAN KONTROLÜ -->
     <div id="pane-fan" class="pane">
-      <div id="fanSafetyBanner" class="banner warn" style="display:none">
+      <div id="fanSafetyBanner" class="banner warn u-s13">
         <div id="fanSafetyBannerText"></div>
       </div>
 
-      <div id="fanlessBanner" class="banner" style="display:none">
+      <div id="fanlessBanner" class="banner u-s13">
         <div>
           <strong data-i18n="fanlessTitle">Fansız Mac Modeli (Pasif Soğutma)</strong>
           <div class="muted" data-i18n="fanlessDesc">Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.</div>
@@ -159,7 +159,7 @@
           <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda</strong>
           <div class="muted" data-i18n="fanReadOnlyDesc">Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.</div>
         </div>
-        <button class="btn primary" onclick="openFanPermModal()" id="btnEnableFan" data-i18n="btnEnableFan">Etkinleştir...</button>
+        <button class="btn primary" id="btnEnableFan" data-i18n="btnEnableFan" data-ev="ev-9">Etkinleştir...</button>
       </div>
 
       <div class="split">
@@ -167,16 +167,16 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="fanEditorTitle">Özel Fan Ayarı (Manuel)</span>
-              <div style="display:flex;align-items:center;gap:6px">
-                <span class="badge b-cool" id="customLiveBadge" style="display:none" data-i18n="badgeCustomActive">Özel Ayar Aktif</span>
+              <div class="u-s14">
+                <span class="badge b-cool u-s13" id="customLiveBadge" data-i18n="badgeCustomActive">Özel Ayar Aktif</span>
                 <span class="muted" id="fanEditorRange">1000 — 4900 RPM</span>
               </div>
             </div>
 
             <div class="acc-item open" id="accFixed">
-              <div class="acc-head" onclick="setEditorMode('fixed')">
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="event.stopPropagation()">
-                  <input type="radio" name="fanMode" value="fixed" id="fmFixed" onchange="setEditorMode('fixed')" />
+              <div class="acc-head" data-ev="ev-10">
+                <label data-ev="ev-11" class="u-s15">
+                  <input type="radio" name="fanMode" value="fixed" id="fmFixed" / data-ev="ev-12">
                   <span data-i18n-html="fanModeFixedHtml"><strong>Sabit devir değeri</strong></span>
                 </label>
                 <div class="acc-right">
@@ -185,10 +185,10 @@
                 </div>
               </div>
               <div class="acc-body">
-                <div class="row" style="padding:0 0 6px 0">
-                  <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" oninput="syncFixedFromSlider()" aria-label="Fixed RPM Slider" />
-                  <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
-                    <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" style="width:74px" oninput="syncFixedFromNum()" aria-label="Fixed RPM" />
+                <div class="row u-s16">
+                  <input type="range" id="fixedRpmSlider" min="1000" max="4900" step="100" value="2400" aria-label="Fixed RPM Slider" / data-ev="ev-13">
+                  <div class="u-s17">
+                    <input type="number" id="fixedRpmNum" min="1000" max="4900" step="100" value="2400" aria-label="Fixed RPM" / data-ev="ev-14" class="u-s18">
                     <span class="muted">RPM</span>
                   </div>
                 </div>
@@ -196,9 +196,9 @@
             </div>
 
             <div class="acc-item" id="accSensor">
-              <div class="acc-head" onclick="setEditorMode('sensor')">
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="event.stopPropagation()">
-                  <input type="radio" name="fanMode" value="sensor" id="fmSensor" onchange="setEditorMode('sensor')" />
+              <div class="acc-head" data-ev="ev-15">
+                <label data-ev="ev-16" class="u-s15">
+                  <input type="radio" name="fanMode" value="sensor" id="fmSensor" / data-ev="ev-17">
                   <span data-i18n-html="fanModeSensorHtml"><strong>Sensör-bazlı değer</strong></span>
                 </label>
                 <div class="acc-right">
@@ -207,28 +207,28 @@
                 </div>
               </div>
               <div class="acc-body">
-                <div style="display:flex;flex-direction:column;gap:6px">
-                  <div class="row" style="padding:0">
+                <div class="u-s19">
+                  <div class="row u-s20">
                     <span class="muted" data-i18n="lblTrackSensor">Takip edilecek sensör:</span>
-                    <select id="sensorTargetSelect" style="min-width:190px"></select>
+                    <select id="sensorTargetSelect" class="u-s21"></select>
                   </div>
-                  <div class="row" style="padding:0">
+                  <div class="row u-s20">
                     <span class="muted" data-i18n="lblStartTemp">Hızlanmaya başlama (°C):</span>
-                    <input type="number" id="sensorStartTemp" min="35" max="75" value="52" style="width:70px" oninput="updateEditorSummaries()" />
+                    <input type="number" id="sensorStartTemp" min="35" max="75" value="52" / data-ev="ev-18" class="u-s22">
                   </div>
-                  <div class="row" style="padding:0">
+                  <div class="row u-s20">
                     <span class="muted" data-i18n="lblMaxTemp">Maksimum hız sıcaklığı (°C):</span>
-                    <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" style="width:70px" oninput="updateEditorSummaries()" />
+                    <input type="number" id="sensorMaxTemp" min="55" max="87" value="78" / data-ev="ev-19" class="u-s22">
                   </div>
                 </div>
               </div>
             </div>
 
-            <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
-              <button class="btn primary" onclick="applyCustomFanNow()" data-i18n="btnApply">Uygula</button>
-              <button class="btn" onclick="openPresetModal()" data-i18n="btnSaveAsProfile">Profil Olarak Kaydet...</button>
+            <div class="u-s23">
+              <button class="btn primary" data-i18n="btnApply" data-ev="ev-20">Uygula</button>
+              <button class="btn" data-i18n="btnSaveAsProfile" data-ev="ev-21">Profil Olarak Kaydet...</button>
             </div>
-            <div class="muted" id="fanMsg" style="margin-top:6px"></div>
+            <div class="muted u-s10" id="fanMsg"></div>
           </div>
 
           <div class="card">
@@ -238,44 +238,44 @@
             </div>
 
             <div>
-              <div class="row" style="padding:0">
+              <div class="row u-s20">
                 <strong data-i18n="lblAutoRule">Otomatik Geçiş Kuralı</strong>
                 <span class="muted" data-i18n="lblSingleChoice">Tek seçim</span>
               </div>
               <div class="seg-group" role="radiogroup" aria-label="Auto Switch Mode">
-                <button type="button" class="seg-opt" data-autoswitch="off" onclick="setAutoSwitchMode('off')" data-i18n="optAsOff">Kapalı</button>
-                <button type="button" class="seg-opt" data-autoswitch="ai" onclick="setAutoSwitchMode('ai')" data-i18n="optAsAi">Yerel AI Yükü</button>
-                <button type="button" class="seg-opt" data-autoswitch="stress" onclick="setAutoSwitchMode('stress')" data-i18n="optAsStress">Ağır Sistem Yükü</button>
+                <button type="button" class="seg-opt" data-autoswitch="off" data-i18n="optAsOff" data-ev="ev-22">Kapalı</button>
+                <button type="button" class="seg-opt" data-autoswitch="ai" data-i18n="optAsAi" data-ev="ev-23">Yerel AI Yükü</button>
+                <button type="button" class="seg-opt" data-autoswitch="stress" data-i18n="optAsStress" data-ev="ev-24">Ağır Sistem Yükü</button>
               </div>
-              <div class="row" id="autoPresetRow" style="margin-top:6px;padding:0">
+              <div class="row u-s24" id="autoPresetRow">
                 <span class="muted" data-i18n="autoCoolProfileLbl">Tetiklendiğinde kullanılacak profil:</span>
-                <select id="pAiCoolPreset" onchange="persistFanAutomation()"></select>
+                <select id="pAiCoolPreset" data-ev="ev-25"></select>
               </div>
             </div>
 
-            <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft)">
-              <div class="row" style="padding:0">
-                <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
-                  <input type="checkbox" id="pThermalGuardEnabled" onchange="toggleThermalGuard(this.checked)" />
+            <div class="u-s25">
+              <div class="row u-s20">
+                <label class="u-s26">
+                  <input type="checkbox" id="pThermalGuardEnabled" / data-ev="ev-26">
                   <strong data-i18n="lblThermalGuard">Termal Koruma Modu</strong>
                 </label>
                 <span class="muted" id="thermalGuardFloorLbl" data-i18n="lblGuardFloor">Denge: 2000 RPM</span>
               </div>
               <div class="seg-group" id="thermalGuardSeg" role="radiogroup" aria-label="Thermal Guard Mode">
-                <button type="button" class="seg-opt" data-tguard="soft" onclick="setThermalGuardMode('soft')" data-i18n="optTgSoft">Yumuşak (95°C)</button>
-                <button type="button" class="seg-opt" data-tguard="balanced" onclick="setThermalGuardMode('balanced')" data-i18n="optTgBalanced">Dengeli (90°C)</button>
-                <button type="button" class="seg-opt" data-tguard="late" onclick="setThermalGuardMode('late')" data-i18n="optTgLate">Geç (98°C)</button>
+                <button type="button" class="seg-opt" data-tguard="soft" data-i18n="optTgSoft" data-ev="ev-27">Yumuşak (95°C)</button>
+                <button type="button" class="seg-opt" data-tguard="balanced" data-i18n="optTgBalanced" data-ev="ev-28">Dengeli (90°C)</button>
+                <button type="button" class="seg-opt" data-tguard="late" data-i18n="optTgLate" data-ev="ev-29">Geç (98°C)</button>
               </div>
-              <div class="muted" id="thermalGuardDesc" style="margin-top:5px"></div>
+              <div class="muted u-s27" id="thermalGuardDesc"></div>
             </div>
           </div>
         </div>
 
         <div class="col">
-          <div class="card" style="flex:1">
+          <div class="card u-s11">
             <div class="card-title">
               <span data-i18n="fanProfilesTitle">Fan Profilleri</span>
-              <button class="btn btn-sm" onclick="resetFanDefaults()" data-i18n="btnResetDefaults">Varsayılana Sıfırla</button>
+              <button class="btn btn-sm" data-i18n="btnResetDefaults" data-ev="ev-30">Varsayılana Sıfırla</button>
             </div>
             <div id="presetList"></div>
           </div>
@@ -283,9 +283,9 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="hwSafetyTitle">Donanım Güvenliği</span>
-              <button class="btn danger btn-sm" id="btnRemoveHelper" style="display:none" onclick="disableFanHelper()" data-i18n="btnRemoveHelper">Yardımcıyı Kaldır</button>
+              <button class="btn danger btn-sm u-s13" id="btnRemoveHelper" data-i18n="btnRemoveHelper" data-ev="ev-31">Yardımcıyı Kaldır</button>
             </div>
-            <div class="muted" style="line-height:1.55" data-i18n-html="hwSafetyHtml">
+            <div class="muted u-s28" data-i18n-html="hwSafetyHtml">
               • Donanım minimum devrinin altına inilemez.<br/>
               • Seçili eşikte kademeli artış ve <strong>2000 RPM</strong> denge tabanı; <strong>100°C</strong> acil sınır kilitlidir.<br/>
               • Uygulama kapatılırken fan otomatik olarak <strong>macOS Otomatik</strong> moduna iade edilir.
@@ -306,17 +306,17 @@
             </div>
             <div id="tierList"></div>
           </div>
-          <div class="card" style="flex:1">
+          <div class="card u-s11">
             <div class="card-title">
               <span data-i18n="installedTitle">Kurulu Ollama Modelleri</span>
-              <button class="btn btn-sm" onclick="refreshAll()" data-i18n="btnRefresh">Yenile</button>
+              <button class="btn btn-sm" data-i18n="btnRefresh" data-ev="ev-32">Yenile</button>
             </div>
             <div id="installedList" class="muted" data-i18n="scanning">Taranıyor...</div>
           </div>
         </div>
 
         <div class="col">
-          <div class="card" style="flex:1">
+          <div class="card u-s11">
             <div class="card-title">
               <span data-i18n="catalogTitle">Popüler Yerel AI Modelleri (Bu Mac'e Uygunluk)</span>
               <span class="muted">Q4_K_M</span>
@@ -366,24 +366,24 @@
               <div><strong data-i18n="lblNumParallel">Paralel İstek Sayısı</strong><div class="muted" data-i18n="descNumParallel">Tek kullanıcı için 1 en düşük bellek kullanımını verir</div></div>
               <select id="numParallel"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
             </div>
-            <div style="margin-top:12px;display:flex;gap:8px">
-              <button class="btn primary" onclick="saveTuning(true)" data-i18n="btnSaveRestart">Kaydet ve Ollama'yı Yeniden Başlat</button>
-              <button class="btn" onclick="saveTuning(false)" data-i18n="btnSaveOnly">Sadece Kaydet</button>
+            <div class="u-s29">
+              <button class="btn primary" data-i18n="btnSaveRestart" data-ev="ev-33">Kaydet ve Ollama'yı Yeniden Başlat</button>
+              <button class="btn" data-i18n="btnSaveOnly" data-ev="ev-34">Sadece Kaydet</button>
             </div>
-            <div class="muted" id="tuningMsg" style="margin-top:8px"></div>
+            <div class="muted u-s30" id="tuningMsg"></div>
           </div>
         </div>
 
         <div class="col">
           <div class="card">
             <div class="card-title" data-i18n="serviceCtrlTitle">Ollama Servis Kontrolü</div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-              <button class="btn" onclick="ctrlOllama('start')" data-i18n="btnStart">Başlat</button>
-              <button class="btn" onclick="ctrlOllama('restart')" data-i18n="btnRestart">Yeniden Başlat</button>
-              <button class="btn danger" onclick="ctrlOllama('stop')" data-i18n="btnStop">Durdur</button>
+            <div class="u-s31">
+              <button class="btn" data-i18n="btnStart" data-ev="ev-35">Başlat</button>
+              <button class="btn" data-i18n="btnRestart" data-ev="ev-36">Yeniden Başlat</button>
+              <button class="btn danger" data-i18n="btnStop" data-ev="ev-37">Durdur</button>
             </div>
           </div>
-          <div class="card" style="flex:1">
+          <div class="card u-s11">
             <div class="card-title" data-i18n="envVerifyTitle">Aktif Ortam Değişkenleri (Canlı Doğrulama)</div>
             <pre class="report" id="envVerify">...</pre>
           </div>
@@ -398,26 +398,26 @@
           <div class="card">
             <div class="card-title">
               <span data-i18n="portScannerTitle">Canlı Yerel AI Port & Gecikme Tarayıcı</span>
-              <button class="btn btn-sm" onclick="refreshAll()" data-i18n="btnScan">Tara</button>
+              <button class="btn btn-sm" data-i18n="btnScan" data-ev="ev-38">Tara</button>
             </div>
             <div id="portList"></div>
           </div>
           <div class="card">
             <div class="card-title" data-i18n="sysToolsTitle">Sistem Araçları</div>
-            <div style="display:flex;gap:8px">
-              <button class="btn" onclick="invoke('open_activity_monitor')" data-i18n="btnActivityMonitor">Etkinlik Monitörünü Aç</button>
-              <button class="btn primary" onclick="copyFullReport()" data-i18n="btnCopyReport">Ayrıntılı Raporu Kopyala</button>
+            <div class="u-s32">
+              <button class="btn" data-i18n="btnActivityMonitor" data-ev="ev-39">Etkinlik Monitörünü Aç</button>
+              <button class="btn primary" data-i18n="btnCopyReport" data-ev="ev-40">Ayrıntılı Raporu Kopyala</button>
             </div>
-            <div class="muted" id="copyMsg" style="margin-top:6px"></div>
+            <div class="muted u-s10" id="copyMsg"></div>
           </div>
         </div>
         <div class="col">
-          <div class="card" style="flex:1;display:flex;flex-direction:column">
+          <div class="card u-s33">
             <div class="card-title">
               <span data-i18n="diagReportTitle">Ayrıntılı Sistem & Yerel AI Durum Raporu</span>
               <span class="badge b-cool" id="reportHealth">Sağlıklı</span>
             </div>
-            <pre class="report" id="debugReport" style="flex:1">...</pre>
+            <pre class="report u-s11" id="debugReport">...</pre>
           </div>
         </div>
       </div>
@@ -426,19 +426,19 @@
     <!-- 6. TERCİHLER -->
     <div id="pane-prefs" class="pane">
       <div class="subtabs">
-        <button class="subtab active" onclick="openPrefTab('genel', this)" data-i18n="subGeneral">Genel</button>
-        <button class="subtab" onclick="openPrefTab('sensor', this)" data-i18n="subSensors">T° Sensörler</button>
-        <button class="subtab" onclick="openPrefTab('menubar', this)" data-i18n="subMenuBar">Menü Çubuğu Gösterimi</button>
+        <button class="subtab active" data-i18n="subGeneral" data-ev="ev-41">Genel</button>
+        <button class="subtab" data-i18n="subSensors" data-ev="ev-42">T° Sensörler</button>
+        <button class="subtab" data-i18n="subMenuBar" data-ev="ev-43">Menü Çubuğu Gösterimi</button>
       </div>
 
       <div id="pref-genel" class="subpane active">
-        <div class="card" style="max-width:560px">
-          <div class="row"><span data-i18n="prefAutoStart">Sistemle birlikte otomatik olarak başlat</span><input type="checkbox" id="pAutoStart" onchange="toggleAutoStart(this.checked)" /></div>
-          <div class="row"><span data-i18n="prefDock">Dock'ta uygulama simgesini göster</span><input type="checkbox" id="pDock" onchange="persistPrefs()" /></div>
-          <div class="row"><span data-i18n="prefHideSys">macOS sistem süreçlerini listeden gizle</span><input type="checkbox" id="pHideSys" onchange="persistPrefs()" /></div>
+        <div class="card u-s34">
+          <div class="row"><span data-i18n="prefAutoStart">Sistemle birlikte otomatik olarak başlat</span><input type="checkbox" id="pAutoStart" / data-ev="ev-44"></div>
+          <div class="row"><span data-i18n="prefDock">Dock'ta uygulama simgesini göster</span><input type="checkbox" id="pDock" / data-ev="ev-45"></div>
+          <div class="row"><span data-i18n="prefHideSys">macOS sistem süreçlerini listeden gizle</span><input type="checkbox" id="pHideSys" / data-ev="ev-46"></div>
           <div class="row">
             <span data-i18n="prefTheme">Görünüm (Tema)</span>
-            <select id="pTheme" onchange="changeTheme(this.value)">
+            <select id="pTheme" data-ev="ev-47">
               <option value="system" data-i18n="optThemeSystem">Sistem (macOS Açık / Koyu)</option>
               <option value="dark" data-i18n="optThemeDark">Koyu (Graphite)</option>
               <option value="light" data-i18n="optThemeLight">Açık (Light)</option>
@@ -446,7 +446,7 @@
           </div>
           <div class="row">
             <span data-i18n="prefRefresh">Yenileme sıklığı</span>
-            <select id="pRefresh" onchange="persistPrefs()">
+            <select id="pRefresh" data-ev="ev-48">
               <option value="2" data-i18n="optRef2">2 saniye (Canlı)</option>
               <option value="3" data-i18n="optRef3">3 saniye (Dengeli)</option>
               <option value="5" data-i18n="optRef5">5 saniye</option>
@@ -455,7 +455,7 @@
           </div>
           <div class="row">
             <span data-i18n="prefSwap">Swap uyarı eşiği</span>
-            <select id="pSwap" onchange="persistPrefs()">
+            <select id="pSwap" data-ev="ev-49">
               <option value="1">1.0 GB</option>
               <option value="1.5">1.5 GB</option>
               <option value="3">3.0 GB</option>
@@ -464,29 +464,29 @@
           </div>
           <div class="row">
             <span data-i18n="prefLang">Dil / Language</span>
-            <select id="pLang" onchange="persistPrefs()"><option value="tr">Türkçe (Turkish)</option><option value="en">English</option></select>
+            <select id="pLang" data-ev="ev-50"><option value="tr">Türkçe (Turkish)</option><option value="en">English</option></select>
           </div>
-          <div class="muted" style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border-soft)" data-i18n-html="prefShortcutsHtml">
+          <div class="muted u-s35" data-i18n-html="prefShortcutsHtml">
             Klavye kısayolları: <strong>⌘1–6</strong> Sekmeler · <strong>⌘R</strong> Yenile · <strong>⌘,</strong> Tercihler · <strong>⌘W</strong> Menü çubuğuna gizle
           </div>
         </div>
       </div>
 
       <div id="pref-sensor" class="subpane">
-        <div class="card" style="max-width:560px">
-          <div class="row"><span data-i18n="prefFahr">Fahrenheit (°F) sıcaklık ölçeğini kullan</span><input type="checkbox" id="pFahr" onchange="persistPrefs()" /></div>
-          <div class="row"><span data-i18n="prefPrecise">Hassas ondalık değer göster (örn. 45.4°C)</span><input type="checkbox" id="pPrecise" onchange="persistPrefs()" /></div>
-          <div class="muted" style="margin-top:8px" data-i18n="prefSensorNote">Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.</div>
+        <div class="card u-s34">
+          <div class="row"><span data-i18n="prefFahr">Fahrenheit (°F) sıcaklık ölçeğini kullan</span><input type="checkbox" id="pFahr" / data-ev="ev-51"></div>
+          <div class="row"><span data-i18n="prefPrecise">Hassas ondalık değer göster (örn. 45.4°C)</span><input type="checkbox" id="pPrecise" / data-ev="ev-52"></div>
+          <div class="muted u-s30" data-i18n="prefSensorNote">Sıcaklık sensörleri doğrudan AppleSMC donanım kayıtlarından ve IOKit üzerinden salt-okunur okunur.</div>
         </div>
       </div>
 
       <div id="pref-menubar" class="subpane">
-        <div class="card" style="max-width:560px">
-          <div class="row"><span data-i18n="prefBarRam">Üst çubukta RAM yüzdesini göster (örn. 54%)</span><input type="checkbox" id="pBarRam" onchange="persistPrefs()" /></div>
-          <div class="row"><span data-i18n="prefBarTemp">Üst çubukta CPU sıcaklığını göster (örn. 46°C)</span><input type="checkbox" id="pBarTemp" onchange="persistPrefs()" /></div>
-          <div class="row"><span data-i18n="prefBarFan">Üst çubukta Fan devrini göster (örn. 1000rpm)</span><input type="checkbox" id="pBarFan" onchange="persistPrefs()" /></div>
-          <div class="row"><span data-i18n="prefBarAi">Üst çubukta aktif AI model sayısını göster (örn. 1 AI)</span><input type="checkbox" id="pBarAi" onchange="persistPrefs()" /></div>
-          <div class="muted" style="margin-top:8px" data-i18n-html="prefBarNoteHtml">Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.</div>
+        <div class="card u-s34">
+          <div class="row"><span data-i18n="prefBarRam">Üst çubukta RAM yüzdesini göster (örn. 54%)</span><input type="checkbox" id="pBarRam" / data-ev="ev-53"></div>
+          <div class="row"><span data-i18n="prefBarTemp">Üst çubukta CPU sıcaklığını göster (örn. 46°C)</span><input type="checkbox" id="pBarTemp" / data-ev="ev-54"></div>
+          <div class="row"><span data-i18n="prefBarFan">Üst çubukta Fan devrini göster (örn. 1000rpm)</span><input type="checkbox" id="pBarFan" / data-ev="ev-55"></div>
+          <div class="row"><span data-i18n="prefBarAi">Üst çubukta aktif AI model sayısını göster (örn. 1 AI)</span><input type="checkbox" id="pBarAi" / data-ev="ev-56"></div>
+          <div class="muted u-s30" data-i18n-html="prefBarNoteHtml">Üst çubuk simgesine <strong>sol tıklayarak</strong> pencereyi açıp gizleyebilir, <strong>sağ tıklayarak</strong> fan profillerine, bellek temizliğine ve Çıkış seçeneğine ulaşabilirsin.</div>
         </div>
       </div>
     </div>
@@ -495,9 +495,9 @@
   <!-- BOTTOM BAR -->
   <div class="bottombar">
     <div class="muted"><span class="live-dot"></span><span id="liveStatus">...</span></div>
-    <div style="display:flex;gap:8px;flex-shrink:0">
-      <button class="btn btn-sm" onclick="invoke('hide_window')" id="btnHide" data-i18n="btnHide">Menü çubuğuna gizle</button>
-      <button class="btn btn-sm" onclick="openTab('prefs')" id="btnPrefs" data-i18n="btnPrefs">Tercihler...</button>
+    <div class="u-s36">
+      <button class="btn btn-sm" id="btnHide" data-i18n="btnHide" data-ev="ev-57">Menü çubuğuna gizle</button>
+      <button class="btn btn-sm" id="btnPrefs" data-i18n="btnPrefs" data-ev="ev-58">Tercihler...</button>
     </div>
   </div>
 
@@ -507,13 +507,13 @@
       <h3 id="cleanModalTitle" data-i18n="cleanModalTitle">Belleği Temizle</h3>
       <p data-i18n="cleanModalDesc">Kapatmak istediğin arka plan uygulamalarını seç. Uygulamalar verilerini koruyacak şekilde normal kapatma (Quit) sinyaliyle kapatılır.</p>
       <div class="modal-box" id="cleanModalList"></div>
-      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+      <label class="u-s15">
         <input type="checkbox" id="cleanUnloadModels" checked />
         <span data-i18n="cleanUnloadChk">Aktif yerel AI modellerini de bellekten temizle</span>
       </label>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()" data-i18n="btnCancel">İptal</button>
-        <button class="btn primary" onclick="confirmCleanMemory()" data-i18n="btnConfirmClean">Seçilenleri Kapat ve Temizle</button>
+        <button class="btn" data-i18n="btnCancel" data-ev="ev-59">İptal</button>
+        <button class="btn primary" data-i18n="btnConfirmClean" data-ev="ev-60">Seçilenleri Kapat ve Temizle</button>
       </div>
     </div>
   </div>
@@ -523,15 +523,15 @@
     <div class="modal">
       <h3 id="fanPermTitle" data-i18n="fanPermTitle">Fan Kontrolü Yetki Bilgilendirmesi</h3>
       <p data-i18n="fanPermDesc">macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
-      <div class="modal-box" style="font-size:11.5px;line-height:1.55" data-i18n-html="fanPermDetailsHtml">
+      <div class="modal-box u-s37" data-i18n-html="fanPermDetailsHtml">
         <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div>
         <div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
         <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır ve çıkışta Otomatik moda dönüş zorunludur.</div>
         <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
       </div>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()" data-i18n="btnDismiss">Vazgeç</button>
-        <button class="btn primary" onclick="confirmEnableFanHelper()" data-i18n="btnAllowHelper">Anladım, İzin Ver</button>
+        <button class="btn" data-i18n="btnDismiss" data-ev="ev-61">Vazgeç</button>
+        <button class="btn primary" data-i18n="btnAllowHelper" data-ev="ev-62">Anladım, İzin Ver</button>
       </div>
     </div>
   </div>
@@ -541,15 +541,15 @@
     <div class="modal">
       <h3 id="presetModalTitle" data-i18n="presetModalTitle">Yeni Fan Profili Oluştur</h3>
       <p data-i18n="presetModalDesc">Soldaki güncel fan ayarını istediğin zaman tek tıkla kullanabileceğin bir profil olarak kaydet.</p>
-      <div class="modal-box" id="presetSummary" style="font-size:12px"></div>
-      <div style="margin-bottom:4px">
-        <label class="muted" for="modalPresetName" style="display:block;margin-bottom:4px" data-i18n="lblProfileName">Profil Adı</label>
-        <input type="text" id="modalPresetName" data-i18n-placeholder="phProfileName" placeholder="Örn. Gece AI, Ağır Render, Sessiz Çalışma" style="width:100%" onkeydown="if(event.key==='Enter')confirmSavePreset()" />
+      <div class="modal-box u-s38" id="presetSummary"></div>
+      <div class="u-s39">
+        <label class="muted u-s40" for="modalPresetName" data-i18n="lblProfileName">Profil Adı</label>
+        <input type="text" id="modalPresetName" data-i18n-placeholder="phProfileName" placeholder="Örn. Gece AI, Ağır Render, Sessiz Çalışma" / data-ev="ev-63" class="u-s41">
       </div>
-      <div class="muted" id="presetModalErr" style="color:var(--red);min-height:16px;margin-top:4px"></div>
+      <div class="muted u-s42" id="presetModalErr"></div>
       <div class="modal-actions">
-        <button class="btn" onclick="closeModals()" data-i18n="btnCancel">İptal</button>
-        <button class="btn primary" onclick="confirmSavePreset()" data-i18n="btnCreateActivate">Oluştur ve Etkinleştir</button>
+        <button class="btn" data-i18n="btnCancel" data-ev="ev-64">İptal</button>
+        <button class="btn primary" data-i18n="btnCreateActivate" data-ev="ev-65">Oluştur ve Etkinleştir</button>
       </div>
     </div>
   </div>

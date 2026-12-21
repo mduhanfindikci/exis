@@ -9,12 +9,12 @@ const { invoke } = window.__TAURI__.core;
     let timer = null;
 
     const SENSOR_ICONS = {
-      wifi: '<svg class="ico" style="color:#0a84ff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>',
-      cpu:  '<svg class="ico" style="color:#30d158" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
-      gpu:  '<svg class="ico" style="color:#5e5ce6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M15 10h3M15 14h3"/></svg>',
-      mem:  '<svg class="ico" style="color:#64d2ff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11v2M11 11v2M15 11v2"/></svg>',
-      power:'<svg class="ico" style="color:#ffd60a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>',
-      ssd:  '<svg class="ico" style="color:#8e8e93" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h10M7 10h2"/></svg>'
+      wifi: '<svg class="u-s43 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>',
+      cpu:  '<svg class="u-s44 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+      gpu:  '<svg class="u-s45 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M15 10h3M15 14h3"/></svg>',
+      mem:  '<svg class="u-s46 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11v2M11 11v2M15 11v2"/></svg>',
+      power:'<svg class="u-s47 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>',
+      ssd:  '<svg class="u-s48 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h10M7 10h2"/></svg>'
     };
 
     const I18N = {
@@ -394,10 +394,10 @@ const { invoke } = window.__TAURI__.core;
         const desc = p.mode === 'auto' ? t('presetAutoDesc')
           : p.mode === 'fixed' ? t('presetFixedDesc', { rpm: p.fixed_rpm })
           : `${p.sensor_name} (${p.start_temp}°C - ${p.max_temp}°C)`;
-        const delBtn = p.id === 'auto' ? '' : `<button class="btn danger btn-sm" onclick="event.stopPropagation();deletePreset('${esc(p.id)}')">${t('btnDelete')}</button>`;
-        return `<div class="preset-item ${isActive ? 'active' : ''}" onclick="selectPreset('${esc(p.id)}')">
+        const delBtn = p.id === 'auto' ? '' : `<button class="btn danger btn-sm" data-action="delete-preset" data-arg="${esc(p.id)}">${t('btnDelete')}</button>`;
+        return `<div class="preset-item ${isActive ? 'active' : ''}" data-action="select-preset" data-arg="${esc(p.id)}">
           <div><strong>${esc(displayPresetName(p))}</strong><div class="muted">${esc(desc)}</div></div>
-          <div style="display:flex;gap:6px;align-items:center">
+          <div class="u-s49">
             ${isActive ? `<span class="badge b-cool">${t('badgeActive')}</span>` : ''}
             ${delBtn}
           </div>
@@ -537,8 +537,16 @@ const { invoke } = window.__TAURI__.core;
       const tState = s.fan_thermal_state || (s.fan_safety_override ? 'emergency' : 'normal');
       if (hasFans && tState !== 'normal') {
         sb.style.display = 'flex';
-        sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
-        sbText.innerHTML = tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml');
+        if (tState === 'sensor_fault') {
+          sb.className = 'banner warn';
+          sbText.textContent = t('bannerSensorFault');
+        } else if (tState === 'helper_error') {
+          sb.className = 'banner warn';
+          sbText.textContent = t('bannerHelperError');
+        } else {
+          sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
+          sbText.innerHTML = tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml');
+        }
       } else {
         sb.style.display = 'none';
       }
@@ -581,9 +589,9 @@ const { invoke } = window.__TAURI__.core;
       document.getElementById('topAppsList').innerHTML = s.top_procs.map((p, i) => `
         <div class="row">
           <span>${i + 1}. ${esc(p.name)}</span>
-          <div style="display:flex;align-items:center;gap:8px">
+          <div class="u-s50">
             <strong>${fmtBytes(p.mem_bytes)}</strong>
-            ${p.can_close ? `<button class="btn btn-sm" onclick="closeOneApp('${esc(p.name)}')">${t('btnQuit')}</button>` : ''}
+            ${p.can_close ? `<button class="btn btn-sm" data-action="close-app" data-arg="${esc(p.name)}">${t('btnQuit')}</button>` : ''}
           </div>
         </div>`).join('');
 
@@ -598,9 +606,9 @@ const { invoke } = window.__TAURI__.core;
         }
         const col = sn.temp_c >= 85 ? 'var(--red)' : sn.temp_c >= 70 ? 'var(--yellow)' : 'var(--text)';
         const ico = SENSOR_ICONS[sn.icon] || SENSOR_ICONS.cpu;
-        html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="num" style="color:${col}">${fmtTemp(sn.temp_c)}</td></tr>`;
+        html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="num" data-dyn-style="color:${col}">${fmtTemp(sn.temp_c)}</td></tr>`;
       }
-      document.getElementById('sensorBody').innerHTML = html || `<tr><td colspan="2" class="muted" style="padding:12px">${t('noSensors')}</td></tr>`;
+      document.getElementById('sensorBody').innerHTML = html || `<tr><td colspan="2" class="u-s12 muted">${t('noSensors')}</td></tr>`;
 
       const sel = document.getElementById('sensorTargetSelect');
       const prevVal = sel.value || (cfg?.presets.find(p => p.id === cfg.active_preset_id)?.sensor_name) || 'CPU Core Average';
@@ -632,7 +640,7 @@ const { invoke } = window.__TAURI__.core;
       document.getElementById('installedList').innerHTML = s.installed_models.length
         ? s.installed_models.map(m => {
             const needGb = (m.size / (1024 ** 3)) * kvp.mult;
-            return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div style="display:flex;gap:6px;align-items:center">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" onclick="copyCmd('ollama run ${esc(m.name)}')">${t('btnCmd')}</button></div></div>`;
+            return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div class="row-actions">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" data-action="copy-ollama" data-arg="${esc(m.name)}">${t('btnCmd')}</button></div></div>`;
           }).join('')
         : `<div class="muted">${t('noInstalledModels')}</div>`;
 
@@ -658,8 +666,8 @@ const { invoke } = window.__TAURI__.core;
         box.innerHTML = `<div class="muted">${t('cleanNone')}</div>`;
       } else {
         box.innerHTML = lastSnap.cleanable_apps.map(a => `
-          <label class="row" style="cursor:pointer">
-            <span style="display:flex;align-items:center;gap:8px">
+          <label class="u-s51 row">
+            <span class="u-s50">
               <input type="checkbox" class="clean-app-chk" value="${esc(a.name)}" checked />
               <strong>${esc(a.name)}</strong>
             </span>
@@ -982,3 +990,125 @@ const { invoke } = window.__TAURI__.core;
       await loadTuning();
       await refreshAll();
     })();
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+  const arg = el.dataset.arg || '';
+  if (action === 'delete-preset') {
+    e.stopPropagation();
+    deletePreset(arg);
+  } else if (action === 'select-preset') {
+    selectPreset(arg);
+  } else if (action === 'close-app') {
+    closeOneApp(arg);
+  } else if (action === 'copy-ollama') {
+    copyCmd('ollama run ' + arg);
+  }
+});
+
+// === EXIS CSP-STRICT DOM BINDINGS ===
+(function initStrictDomBindings() {
+  function applyDynamicStyles(root) {
+    if (!root || !root.querySelectorAll) return;
+    const nodes = root.matches && root.matches('[data-dyn-style]') ? [root] : [];
+    root.querySelectorAll('[data-dyn-style]').forEach((n) => nodes.push(n));
+    for (const el of nodes) {
+      const raw = el.getAttribute('data-dyn-style') || '';
+      el.removeAttribute('data-dyn-style');
+      for (const part of raw.split(';')) {
+        const idx = part.indexOf(':');
+        if (idx > 0) {
+          const prop = part.slice(0, idx).trim();
+          const val = part.slice(idx + 1).trim();
+          if (prop && val) el.style.setProperty(prop, val);
+        }
+      }
+    }
+  }
+
+  function bindAll() {
+    { const el = document.querySelector('[data-ev="ev-1"]'); if (el) el.addEventListener('click', function(event) { openTab('cockpit'); }); }
+    { const el = document.querySelector('[data-ev="ev-2"]'); if (el) el.addEventListener('click', function(event) { openTab('fan'); }); }
+    { const el = document.querySelector('[data-ev="ev-3"]'); if (el) el.addEventListener('click', function(event) { openTab('models'); }); }
+    { const el = document.querySelector('[data-ev="ev-4"]'); if (el) el.addEventListener('click', function(event) { openTab('tuning'); }); }
+    { const el = document.querySelector('[data-ev="ev-5"]'); if (el) el.addEventListener('click', function(event) { openTab('debug'); }); }
+    { const el = document.querySelector('[data-ev="ev-6"]'); if (el) el.addEventListener('click', function(event) { openTab('prefs'); }); }
+    { const el = document.querySelector('[data-ev="ev-7"]'); if (el) el.addEventListener('click', function(event) { unloadOllama(); }); }
+    { const el = document.querySelector('[data-ev="ev-8"]'); if (el) el.addEventListener('click', function(event) { openCleanModal(); }); }
+    { const el = document.querySelector('[data-ev="ev-9"]'); if (el) el.addEventListener('click', function(event) { openFanPermModal(); }); }
+    { const el = document.querySelector('[data-ev="ev-10"]'); if (el) el.addEventListener('click', function(event) { setEditorMode('fixed'); }); }
+    { const el = document.querySelector('[data-ev="ev-11"]'); if (el) el.addEventListener('click', function(event) { event.stopPropagation(); }); }
+    { const el = document.querySelector('[data-ev="ev-12"]'); if (el) el.addEventListener('change', function(event) { setEditorMode('fixed'); }); }
+    { const el = document.querySelector('[data-ev="ev-13"]'); if (el) el.addEventListener('input', function(event) { syncFixedFromSlider(); }); }
+    { const el = document.querySelector('[data-ev="ev-14"]'); if (el) el.addEventListener('input', function(event) { syncFixedFromNum(); }); }
+    { const el = document.querySelector('[data-ev="ev-15"]'); if (el) el.addEventListener('click', function(event) { setEditorMode('sensor'); }); }
+    { const el = document.querySelector('[data-ev="ev-16"]'); if (el) el.addEventListener('click', function(event) { event.stopPropagation(); }); }
+    { const el = document.querySelector('[data-ev="ev-17"]'); if (el) el.addEventListener('change', function(event) { setEditorMode('sensor'); }); }
+    { const el = document.querySelector('[data-ev="ev-18"]'); if (el) el.addEventListener('input', function(event) { updateEditorSummaries(); }); }
+    { const el = document.querySelector('[data-ev="ev-19"]'); if (el) el.addEventListener('input', function(event) { updateEditorSummaries(); }); }
+    { const el = document.querySelector('[data-ev="ev-20"]'); if (el) el.addEventListener('click', function(event) { applyCustomFanNow(); }); }
+    { const el = document.querySelector('[data-ev="ev-21"]'); if (el) el.addEventListener('click', function(event) { openPresetModal(); }); }
+    { const el = document.querySelector('[data-ev="ev-22"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('off'); }); }
+    { const el = document.querySelector('[data-ev="ev-23"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('ai'); }); }
+    { const el = document.querySelector('[data-ev="ev-24"]'); if (el) el.addEventListener('click', function(event) { setAutoSwitchMode('stress'); }); }
+    { const el = document.querySelector('[data-ev="ev-25"]'); if (el) el.addEventListener('change', function(event) { persistFanAutomation(); }); }
+    { const el = document.querySelector('[data-ev="ev-26"]'); if (el) el.addEventListener('change', function(event) { toggleThermalGuard(this.checked); }); }
+    { const el = document.querySelector('[data-ev="ev-27"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('soft'); }); }
+    { const el = document.querySelector('[data-ev="ev-28"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('balanced'); }); }
+    { const el = document.querySelector('[data-ev="ev-29"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('late'); }); }
+    { const el = document.querySelector('[data-ev="ev-30"]'); if (el) el.addEventListener('click', function(event) { resetFanDefaults(); }); }
+    { const el = document.querySelector('[data-ev="ev-31"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
+    { const el = document.querySelector('[data-ev="ev-32"]'); if (el) el.addEventListener('click', function(event) { refreshAll(); }); }
+    { const el = document.querySelector('[data-ev="ev-33"]'); if (el) el.addEventListener('click', function(event) { saveTuning(true); }); }
+    { const el = document.querySelector('[data-ev="ev-34"]'); if (el) el.addEventListener('click', function(event) { saveTuning(false); }); }
+    { const el = document.querySelector('[data-ev="ev-35"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('start'); }); }
+    { const el = document.querySelector('[data-ev="ev-36"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('restart'); }); }
+    { const el = document.querySelector('[data-ev="ev-37"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('stop'); }); }
+    { const el = document.querySelector('[data-ev="ev-38"]'); if (el) el.addEventListener('click', function(event) { refreshAll(); }); }
+    { const el = document.querySelector('[data-ev="ev-39"]'); if (el) el.addEventListener('click', function(event) { invoke('open_activity_monitor'); }); }
+    { const el = document.querySelector('[data-ev="ev-40"]'); if (el) el.addEventListener('click', function(event) { copyFullReport(); }); }
+    { const el = document.querySelector('[data-ev="ev-41"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('genel', this); }); }
+    { const el = document.querySelector('[data-ev="ev-42"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('sensor', this); }); }
+    { const el = document.querySelector('[data-ev="ev-43"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('menubar', this); }); }
+    { const el = document.querySelector('[data-ev="ev-44"]'); if (el) el.addEventListener('change', function(event) { toggleAutoStart(this.checked); }); }
+    { const el = document.querySelector('[data-ev="ev-45"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-46"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-47"]'); if (el) el.addEventListener('change', function(event) { changeTheme(this.value); }); }
+    { const el = document.querySelector('[data-ev="ev-48"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-49"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-50"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-51"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-52"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-53"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-54"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-55"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-56"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
+    { const el = document.querySelector('[data-ev="ev-57"]'); if (el) el.addEventListener('click', function(event) { invoke('hide_window'); }); }
+    { const el = document.querySelector('[data-ev="ev-58"]'); if (el) el.addEventListener('click', function(event) { openTab('prefs'); }); }
+    { const el = document.querySelector('[data-ev="ev-59"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
+    { const el = document.querySelector('[data-ev="ev-60"]'); if (el) el.addEventListener('click', function(event) { confirmCleanMemory(); }); }
+    { const el = document.querySelector('[data-ev="ev-61"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
+    { const el = document.querySelector('[data-ev="ev-62"]'); if (el) el.addEventListener('click', function(event) { confirmEnableFanHelper(); }); }
+    { const el = document.querySelector('[data-ev="ev-63"]'); if (el) el.addEventListener('keydown', function(event) { if(event.key==='Enter')confirmSavePreset(); }); }
+    { const el = document.querySelector('[data-ev="ev-64"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
+    { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
+    applyDynamicStyles(document);
+    if (document.body) {
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          for (const n of m.addedNodes) {
+            if (n.nodeType === 1) applyDynamicStyles(n);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindAll);
+  } else {
+    bindAll();
+  }
+})();

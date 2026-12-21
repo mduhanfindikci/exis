@@ -238,6 +238,8 @@ enum ThermalPhase {
     Ramping,
     HoldingFloor,
     Emergency,
+    SensorFault,
+    HelperError,
 }
 
 impl ThermalPhase {
@@ -247,6 +249,8 @@ impl ThermalPhase {
             ThermalPhase::Ramping => "ramping",
             ThermalPhase::HoldingFloor => "holding",
             ThermalPhase::Emergency => "emergency",
+            ThermalPhase::SensorFault => "sensor_fault",
+            ThermalPhase::HelperError => "helper_error",
         }
     }
 }
@@ -1010,15 +1014,33 @@ fn run_fan_helper(args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-fn apply_fan_auto_all() {
-    if is_fan_helper_ready() && !run_fan_helper(&["auto-all"]) {
+const MIN_VALID_TEMP_C: f64 = 1.0;
+const MAX_VALID_TEMP_C: f64 = 130.0;
+
+fn is_valid_temp_c(t: f64) -> bool {
+    t.is_finite() && (MIN_VALID_TEMP_C..=MAX_VALID_TEMP_C).contains(&t)
+}
+
+fn apply_fan_auto_all() -> bool {
+    if !is_fan_helper_ready() {
+        stop_fan_watchdog();
+        return false;
+    }
+    let ok = if run_fan_helper(&["auto-all"]) {
+        true
+    } else {
         let count = mac_hw::read_fans().len();
+        let mut per_fan_ok = count > 0;
         for i in 0..count {
             let idx_str = i.to_string();
-            let _ = run_fan_helper(&["auto", &idx_str]);
+            if !run_fan_helper(&["auto", &idx_str]) {
+                per_fan_ok = false;
+            }
         }
-    }
+        per_fan_ok
+    };
     stop_fan_watchdog();
+    ok
 }
 
 fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
@@ -1029,32 +1051,56 @@ fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
     }
 }
 
-fn compute_chip_avg_temp(sensors: &[TempSensor]) -> f64 {
+fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
     let cpu_avg = sensors
         .iter()
         .find(|s| s.name == "CPU Core Average")
-        .map(|s| s.temp_c);
+        .map(|s| s.temp_c)
+        .filter(|&t| is_valid_temp_c(t));
     let gpu_avg = sensors
         .iter()
         .find(|s| s.name == "GPU Cluster Average")
-        .map(|s| s.temp_c);
+        .map(|s| s.temp_c)
+        .filter(|&t| is_valid_temp_c(t));
     match (cpu_avg, gpu_avg) {
-        (Some(c), Some(g)) => c.max(g),
-        (Some(c), None) => c,
-        (None, Some(g)) => g,
+        (Some(c), Some(g)) => Some(c.max(g)),
+        (Some(c), None) => Some(c),
+        (None, Some(g)) => Some(g),
         (None, None) => {
             let vals: Vec<f64> = sensors
                 .iter()
-                .filter(|s| s.category == "CPU" || s.category == "GPU")
+                .filter(|s| (s.category == "CPU" || s.category == "GPU") && is_valid_temp_c(s.temp_c))
                 .map(|s| s.temp_c)
                 .collect();
             if vals.is_empty() {
-                0.0
+                None
             } else {
-                vals.iter().sum::<f64>() / vals.len() as f64
+                Some(vals.iter().sum::<f64>() / vals.len() as f64)
             }
         }
     }
+}
+
+fn per_fan_guard_rpm(
+    phase: ThermalPhase,
+    primary_floor: u32,
+    primary_min: u32,
+    primary_max: u32,
+    fan: &FanInfo,
+) -> u32 {
+    let f_min = fan.min_rpm.max(800);
+    let f_max = fan.max_rpm.max(f_min);
+    if phase == ThermalPhase::Emergency {
+        return f_max;
+    }
+    let p_min = primary_min.max(800);
+    let p_max = primary_max.max(p_min);
+    if p_max == p_min {
+        return primary_floor.clamp(f_min, f_max);
+    }
+    let ratio = ((primary_floor.saturating_sub(p_min)) as f64 / (p_max - p_min) as f64).clamp(0.0, 1.0);
+    let scaled = (f_min as f64 + ratio * (f_max - f_min) as f64).round() as u32;
+    scaled.clamp(f_min, f_max)
 }
 
 fn evaluate_thermal_guard(
@@ -1076,11 +1122,17 @@ fn evaluate_thermal_guard(
     let floor_rpm = EQUILIBRIUM_FLOOR_RPM.clamp(safe_min, safe_max);
     let (trigger_temp, cool_target, release_temp) = thermal_guard_thresholds(mode);
 
-    if !chip_temp.is_finite() || chip_temp <= 0.0 {
-        return match state.phase {
-            ThermalPhase::Normal => None,
-            _ => Some(state.current_rpm.clamp(floor_rpm, safe_max)),
-        };
+    // Fail-closed: missing, NaN, zero or out-of-range temperature forces macOS Automatic
+    if !is_valid_temp_c(chip_temp) {
+        state.phase = ThermalPhase::SensorFault;
+        state.current_rpm = 0;
+        return None;
+    }
+
+    // Recover cleanly once valid telemetry returns
+    if matches!(state.phase, ThermalPhase::SensorFault | ThermalPhase::HelperError) {
+        state.phase = ThermalPhase::Normal;
+        state.current_rpm = 0;
     }
 
     // Mandatory hardware safety lock at 100C regardless of soft-guard toggle
@@ -1118,7 +1170,7 @@ fn evaluate_thermal_guard(
                 Some(state.current_rpm)
             }
         }
-        ThermalPhase::Normal => {
+        ThermalPhase::Normal | ThermalPhase::SensorFault | ThermalPhase::HelperError => {
             if chip_temp >= trigger_temp {
                 state.phase = ThermalPhase::Ramping;
                 let start = observed_rpm
@@ -1171,32 +1223,66 @@ fn evaluate_thermal_guard(
     }
 }
 
-fn apply_fan_preset_tick(
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FanAction {
+    AutoAll,
+    SetFans(Vec<(usize, u32)>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FanTickPlan {
+    action: FanAction,
+    safety_active: bool,
+    ai_boost: bool,
+}
+
+fn plan_fan_tick(
     cfg: &AppConfig,
     sensors: &[TempSensor],
     fans: &[FanInfo],
     has_active_ai: bool,
     high_stress: bool,
     guard_state: &mut ThermalGuardState,
-) -> (bool, bool) {
-    if fans.is_empty() || !is_fan_helper_ready() {
-        guard_state.phase = ThermalPhase::Normal;
-        guard_state.current_rpm = 0;
-        return (false, false);
-    }
-
-    let chip_temp = compute_chip_avg_temp(sensors);
+) -> FanTickPlan {
     let primary_fan = &fans[0];
+    let chip_temp_opt = compute_chip_avg_temp(sensors);
     let guard_floor = evaluate_thermal_guard(
         guard_state,
         cfg.thermal_guard_enabled,
         &cfg.thermal_guard_mode,
-        chip_temp,
+        chip_temp_opt.unwrap_or(f64::NAN),
         primary_fan.current_rpm,
         primary_fan.min_rpm,
         primary_fan.max_rpm,
     );
+
+    // Fail-safe: without valid CPU/GPU temperature telemetry, never hold manual RPM
+    let Some(chip_temp) = chip_temp_opt else {
+        return FanTickPlan {
+            action: FanAction::AutoAll,
+            safety_active: true,
+            ai_boost: false,
+        };
+    };
+
     let safety_active = guard_state.phase != ThermalPhase::Normal;
+    let guard_phase = guard_state.phase;
+
+    let guard_targets = |floor: u32| -> Vec<(usize, u32)> {
+        fans.iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let rpm = per_fan_guard_rpm(
+                    guard_phase,
+                    floor,
+                    primary_fan.min_rpm,
+                    primary_fan.max_rpm,
+                    f,
+                );
+                (i, rpm)
+            })
+            .collect()
+    };
 
     // Single-select Auto-Switch Rule
     let ai_boost = match cfg.auto_switch_mode.as_str() {
@@ -1217,71 +1303,142 @@ fn apply_fan_preset_tick(
         .or_else(|| cfg.presets.first());
 
     let Some(p) = preset else {
-        if let Some(floor) = guard_floor {
-            for (i, f) in fans.iter().enumerate() {
-                let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
-                let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
-            }
-        } else {
-            apply_fan_auto_all();
-        }
-        return (safety_active, ai_boost);
+        let action = match guard_floor {
+            Some(floor) => FanAction::SetFans(guard_targets(floor)),
+            None => FanAction::AutoAll,
+        };
+        return FanTickPlan {
+            action,
+            safety_active,
+            ai_boost,
+        };
     };
 
-    match p.mode.as_str() {
-        "auto" => {
-            if let Some(floor) = guard_floor {
-                for (i, f) in fans.iter().enumerate() {
-                    let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
-                    let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
-                }
-            } else {
-                apply_fan_auto_all();
-            }
-        }
+    let action = match p.mode.as_str() {
         "fixed" => {
-            for (i, f) in fans.iter().enumerate() {
-                let mut rpm = p.fixed_rpm.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
-                if let Some(floor) = guard_floor {
-                    rpm = rpm.max(floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000)));
-                }
-                let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
-            }
+            let targets = fans
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let f_min = f.min_rpm.max(800);
+                    let f_max = f.max_rpm.max(f_min);
+                    let mut rpm = p.fixed_rpm.clamp(f_min, f_max);
+                    if let Some(floor) = guard_floor {
+                        let g_rpm = per_fan_guard_rpm(
+                            guard_phase,
+                            floor,
+                            primary_fan.min_rpm,
+                            primary_fan.max_rpm,
+                            f,
+                        );
+                        rpm = rpm.max(g_rpm);
+                    }
+                    (i, rpm)
+                })
+                .collect();
+            FanAction::SetFans(targets)
         }
         "sensor" => {
-            let temp = sensors
-                .iter()
-                .find(|s| s.name == p.sensor_name)
-                .or_else(|| sensors.iter().find(|s| s.name == "CPU Core Average"))
-                .map(|s| s.temp_c)
-                .unwrap_or(50.0);
+            // If configured sensor exists with an invalid reading, fail closed to macOS Auto
+            let configured = sensors.iter().find(|s| s.name == p.sensor_name);
+            let target_temp = match configured {
+                Some(s) if is_valid_temp_c(s.temp_c) => Some(s.temp_c),
+                Some(_) => None,
+                None => sensors
+                    .iter()
+                    .find(|s| s.name == "CPU Core Average" && is_valid_temp_c(s.temp_c))
+                    .map(|s| s.temp_c),
+            };
+
+            let Some(temp) = target_temp else {
+                guard_state.phase = ThermalPhase::SensorFault;
+                guard_state.current_rpm = 0;
+                return FanTickPlan {
+                    action: FanAction::AutoAll,
+                    safety_active: true,
+                    ai_boost: false,
+                };
+            };
 
             let span = (p.max_temp - p.start_temp).max(5.0);
             let ratio = ((temp - p.start_temp) / span).clamp(0.0, 1.0);
 
-            for (i, f) in fans.iter().enumerate() {
-                let min_r = f.min_rpm.max(800) as f64;
-                let max_r = f.max_rpm.max(1200) as f64;
-                let mut target = (min_r + ratio * (max_r - min_r)).round() as u32;
-                if let Some(floor) = guard_floor {
-                    target = target.max(floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000)));
-                }
-                let _ = run_fan_helper(&["set", &i.to_string(), &target.to_string()]);
+            let targets = fans
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let f_min = f.min_rpm.max(800);
+                    let f_max = f.max_rpm.max(f_min.max(1200));
+                    let mut target =
+                        (f_min as f64 + ratio * (f_max - f_min) as f64).round() as u32;
+                    if let Some(floor) = guard_floor {
+                        let g_rpm = per_fan_guard_rpm(
+                            guard_phase,
+                            floor,
+                            primary_fan.min_rpm,
+                            primary_fan.max_rpm,
+                            f,
+                        );
+                        target = target.max(g_rpm);
+                    }
+                    (i, target.clamp(f_min, f_max))
+                })
+                .collect();
+            FanAction::SetFans(targets)
+        }
+        _ => match guard_floor {
+            Some(floor) => FanAction::SetFans(guard_targets(floor)),
+            None => FanAction::AutoAll,
+        },
+    };
+
+    FanTickPlan {
+        action,
+        safety_active,
+        ai_boost,
+    }
+}
+
+fn apply_fan_preset_tick(
+    cfg: &AppConfig,
+    sensors: &[TempSensor],
+    fans: &[FanInfo],
+    has_active_ai: bool,
+    high_stress: bool,
+    guard_state: &mut ThermalGuardState,
+) -> (bool, bool) {
+    if fans.is_empty() || !is_fan_helper_ready() {
+        guard_state.phase = ThermalPhase::Normal;
+        guard_state.current_rpm = 0;
+        return (false, false);
+    }
+
+    let plan = plan_fan_tick(cfg, sensors, fans, has_active_ai, high_stress, guard_state);
+    match plan.action {
+        FanAction::AutoAll => {
+            if !apply_fan_auto_all() {
+                guard_state.phase = ThermalPhase::HelperError;
+                guard_state.current_rpm = 0;
+                return (true, false);
             }
         }
-        _ => {
-            if let Some(floor) = guard_floor {
-                for (i, f) in fans.iter().enumerate() {
-                    let rpm = floor.clamp(f.min_rpm.max(800), f.max_rpm.max(1000));
-                    let _ = run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]);
+        FanAction::SetFans(targets) => {
+            let mut all_ok = true;
+            for (i, rpm) in targets {
+                if !run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]) {
+                    all_ok = false;
                 }
-            } else {
-                apply_fan_auto_all();
+            }
+            if !all_ok {
+                let _ = apply_fan_auto_all();
+                guard_state.phase = ThermalPhase::HelperError;
+                guard_state.current_rpm = 0;
+                return (true, false);
             }
         }
     }
 
-    (safety_active, ai_boost)
+    (plan.safety_active, plan.ai_boost)
 }
 
 // ==================== SYSTEM TELEMETRY & APP CLEANER ====================
@@ -1477,9 +1634,15 @@ fn unload_ollama_impl() -> usize {
 }
 
 fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool, thermal_state: String) -> SystemSnapshot {
-    let mut sys = System::new_all();
-    thread::sleep(Duration::from_millis(120));
-    sys.refresh_cpu_all();
+    static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<System>> = std::sync::OnceLock::new();
+    let sys_mutex = SNAPSHOT_SYS.get_or_init(|| {
+        let mut s = System::new_all();
+        thread::sleep(Duration::from_millis(120));
+        s.refresh_cpu_usage();
+        Mutex::new(s)
+    });
+    let mut sys = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
+    sys.refresh_all();
     let disks = Disks::new_with_refreshed_list();
 
     let total_mem = sys.total_memory();
@@ -2440,5 +2603,154 @@ mod tests {
         // Below 95C returns cleanly to Normal without holding floor
         assert_eq!(evaluate_thermal_guard(&mut st, false, "soft", 94.0, 4900, 1000, 4900), None);
         assert_eq!(st.phase, ThermalPhase::Normal);
+    }
+
+    fn sample_fans_dual() -> Vec<FanInfo> {
+        vec![
+            FanInfo { name: "Fan 0".into(), current_rpm: 1500, min_rpm: 1000, max_rpm: 4900 },
+            FanInfo { name: "Fan 1".into(), current_rpm: 1800, min_rpm: 1500, max_rpm: 6200 },
+        ]
+    }
+
+    fn sample_sensor(name: &str, category: &str, temp_c: f64) -> TempSensor {
+        TempSensor { name: name.into(), category: category.into(), icon: "cpu".into(), temp_c }
+    }
+
+    #[test]
+    fn sensor_loss_triggers_fail_safe_auto_in_fixed_mode() {
+        let mut cfg = AppConfig::default();
+        cfg.presets.push(FanPreset {
+            id: "fixed_low".into(),
+            name: "Low".into(),
+            mode: "fixed".into(),
+            fixed_rpm: 1200,
+            sensor_name: String::new(),
+            start_temp: 50.0,
+            max_temp: 85.0,
+            builtin: false,
+        });
+        cfg.active_preset_id = "fixed_low".into();
+        let fans = sample_fans_dual();
+        let mut st = ThermalGuardState::default();
+
+        let plan = plan_fan_tick(&cfg, &[], &fans, false, false, &mut st);
+        assert_eq!(plan.action, FanAction::AutoAll);
+        assert!(plan.safety_active);
+        assert_eq!(st.phase, ThermalPhase::SensorFault);
+    }
+
+    #[test]
+    fn corrupt_sensor_values_trigger_fail_safe_auto() {
+        let mut cfg = AppConfig::default();
+        cfg.presets.push(FanPreset {
+            id: "fixed_low".into(),
+            name: "Low".into(),
+            mode: "fixed".into(),
+            fixed_rpm: 1400,
+            sensor_name: String::new(),
+            start_temp: 50.0,
+            max_temp: 85.0,
+            builtin: false,
+        });
+        cfg.active_preset_id = "fixed_low".into();
+        let fans = sample_fans_dual();
+        let corrupt = vec![
+            sample_sensor("CPU Core Average", "CPU", 0.0),
+            sample_sensor("GPU Cluster Average", "GPU", 240.0),
+        ];
+        let mut st = ThermalGuardState::default();
+
+        let plan = plan_fan_tick(&cfg, &corrupt, &fans, false, false, &mut st);
+        assert_eq!(plan.action, FanAction::AutoAll);
+        assert!(plan.safety_active);
+        assert_eq!(st.phase, ThermalPhase::SensorFault);
+    }
+
+    #[test]
+    fn missing_target_sensor_in_curve_mode_never_uses_50c_fallback() {
+        let mut cfg = AppConfig::default();
+        cfg.presets.push(FanPreset {
+            id: "curve_ssd".into(),
+            name: "SSD".into(),
+            mode: "sensor".into(),
+            fixed_rpm: 2000,
+            sensor_name: "NAND / SSD".into(),
+            start_temp: 45.0,
+            max_temp: 80.0,
+            builtin: false,
+        });
+        cfg.active_preset_id = "curve_ssd".into();
+        let fans = sample_fans_dual();
+        let sensors = vec![
+            sample_sensor("CPU Core Average", "CPU", 62.0),
+            sample_sensor("NAND / SSD", "SSD", f64::NAN),
+        ];
+        let mut st = ThermalGuardState::default();
+
+        let plan = plan_fan_tick(&cfg, &sensors, &fans, false, false, &mut st);
+        assert_eq!(plan.action, FanAction::AutoAll);
+        assert!(plan.safety_active);
+        assert_eq!(st.phase, ThermalPhase::SensorFault);
+    }
+
+    #[test]
+    fn sensor_recovery_restores_normal_preset_control() {
+        let mut cfg = AppConfig::default();
+        cfg.presets.push(FanPreset {
+            id: "fixed_mid".into(),
+            name: "Mid".into(),
+            mode: "fixed".into(),
+            fixed_rpm: 2400,
+            sensor_name: String::new(),
+            start_temp: 50.0,
+            max_temp: 85.0,
+            builtin: false,
+        });
+        cfg.active_preset_id = "fixed_mid".into();
+        let fans = sample_fans_dual();
+        let mut st = ThermalGuardState::default();
+
+        let fault = plan_fan_tick(&cfg, &[], &fans, false, false, &mut st);
+        assert_eq!(fault.action, FanAction::AutoAll);
+        assert_eq!(st.phase, ThermalPhase::SensorFault);
+
+        let healthy = vec![sample_sensor("CPU Core Average", "CPU", 58.0)];
+        let recovered = plan_fan_tick(&cfg, &healthy, &fans, false, false, &mut st);
+        assert_eq!(recovered.action, FanAction::SetFans(vec![(0, 2400), (1, 2400)]));
+        assert!(!recovered.safety_active);
+        assert_eq!(st.phase, ThermalPhase::Normal);
+    }
+
+    #[test]
+    fn multi_fan_emergency_uses_each_fans_own_max_rpm() {
+        let cfg = AppConfig::default();
+        let fans = sample_fans_dual();
+        let hot = vec![sample_sensor("CPU Core Average", "CPU", 101.0)];
+        let mut st = ThermalGuardState::default();
+
+        let plan = plan_fan_tick(&cfg, &hot, &fans, false, false, &mut st);
+        assert_eq!(plan.action, FanAction::SetFans(vec![(0, 4900), (1, 6200)]));
+        assert!(plan.safety_active);
+        assert_eq!(st.phase, ThermalPhase::Emergency);
+    }
+
+    #[test]
+    fn multi_fan_ramping_scales_within_each_fans_bounds() {
+        let cfg = AppConfig::default();
+        let fans = sample_fans_dual();
+        let warm = vec![sample_sensor("CPU Core Average", "CPU", 95.0)];
+        let mut st = ThermalGuardState::default();
+
+        let plan = plan_fan_tick(&cfg, &warm, &fans, false, false, &mut st);
+        match plan.action {
+            FanAction::SetFans(targets) => {
+                assert_eq!(targets.len(), 2);
+                assert_eq!(targets[0], (0, 2000));
+                assert!(targets[1].1 >= 1500 && targets[1].1 <= 6200);
+                assert!(targets[1].1 > 2000, "Fan 1 should scale above Fan 0 absolute RPM");
+            }
+            other => panic!("Expected SetFans, got {:?}", other),
+        }
+        assert_eq!(st.phase, ThermalPhase::Ramping);
     }
 }

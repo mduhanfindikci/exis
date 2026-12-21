@@ -1,0 +1,37 @@
+name: Policy & CSP Guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: Version, CSP & Dependency Policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify single source of truth for version
+        run: |
+          TAURI_V="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' app/src-tauri/tauri.conf.json)"
+          CARGO_V="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' app/src-tauri/Cargo.toml)"
+          echo "tauri.conf.json=$TAURI_V  Cargo.toml=$CARGO_V"
+          test -n "$TAURI_V" && test "$TAURI_V" = "$CARGO_V"
+
+      - name: Enforce zero unsafe-inline / unsafe-eval CSP and clean frontend
+        run: |
+          ! grep -E "unsafe-inline|unsafe-eval" app/src-tauri/tauri.conf.json
+          ! grep -Eio '\bon[a-z]+\s*=' app/frontend/index.html app/frontend/app.js
+          ! grep -Eio '\bstyle\s*=\s*["'"'"']' app/frontend/index.html app/frontend/app.js
+          echo "OK: Strict CSP and zero inline handlers verified."
+
+      - name: Run cargo-deny (advisories, bans, sources)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: app/src-tauri/Cargo.toml
+          command: check advisories bans sources

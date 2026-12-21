@@ -44,7 +44,7 @@ The Homebrew Cask verifies the release `SHA-256` checksum and clears the macOS q
 
 ### Option 2: Direct Download (`.dmg`)
 
-1. Download **`EXIS-v2.0.0-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases).
+1. Download **`EXIS-v2.0.1-AppleSilicon.dmg`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/mduhanfindikci/exis/releases).
 2. Verify integrity (recommended):
    ```bash
    shasum -a 256 -c SHA256SUMS.txt
