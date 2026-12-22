@@ -99,9 +99,24 @@ pub(crate) fn ensure_fan_watchdog() {
     }
 }
 
+fn reap_watchdog_child(mut child: std::process::Child) {
+    // Drop stdin first so a setuid-root watchdog wakes on POLLHUP and exits cleanly
+    // without relying on SIGKILL (which returns EPERM across privilege boundaries).
+    drop(child.stdin.take());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.try_wait();
+}
+
 pub(crate) fn send_fan_watchdog_heartbeat() {
     use std::io::Write as _;
-    if let Ok(mut guard) = watchdog_slot().lock() {
+    let dead_child = if let Ok(mut guard) = watchdog_slot().lock() {
         let mut drop_dead = false;
         if let Some(child) = guard.as_mut() {
             let write_failed = child
@@ -112,18 +127,19 @@ pub(crate) fn send_fan_watchdog_heartbeat() {
                 drop_dead = true;
             }
         }
-        if drop_dead {
-            *guard = None;
-        }
+        if drop_dead { guard.take() } else { None }
+    } else {
+        None
+    };
+    if let Some(child) = dead_child {
+        reap_watchdog_child(child);
     }
 }
 
 pub(crate) fn stop_fan_watchdog() {
-    if let Ok(mut guard) = watchdog_slot().lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+    let child = watchdog_slot().lock().ok().and_then(|mut guard| guard.take());
+    if let Some(child) = child {
+        reap_watchdog_child(child);
     }
 }
 

@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void};
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -303,9 +303,41 @@ fn encode_rpm_payload(clamped_rpm: u32, size: u32, dtype: u32) -> Result<Vec<u8>
     }
 }
 
-unsafe fn open_smc() -> Result<u32, String> {
-    let cname = CString::new("AppleSMC").map_err(|_| "Invalid SMC service name".to_string())?;
-    let matching = IOServiceMatching(cname.as_ptr());
+struct SmcConn(u32);
+
+impl Drop for SmcConn {
+    fn drop(&mut self) {
+        unsafe {
+            IOServiceClose(self.0);
+        }
+    }
+}
+
+fn validate_fan_index_against_count(fan_idx: u8, fan_count: Option<u8>) -> Result<u8, String> {
+    let count = fan_count.ok_or_else(|| {
+        "Unable to read FNum (fan count unknown); refusing unverified fan control".to_string()
+    })?;
+    if count == 0 {
+        return Err("No hardware fans detected on this Mac".into());
+    }
+    if fan_idx >= count {
+        return Err(format!(
+            "Fan index {fan_idx} unavailable (detected {count} fan(s))"
+        ));
+    }
+    Ok(count)
+}
+
+fn set_manual_fan_bit(current_mask: u16, fan_idx: u8) -> u16 {
+    current_mask | (1u16 << fan_idx)
+}
+
+fn clear_manual_fan_bit(current_mask: u16, fan_idx: u8) -> u16 {
+    current_mask & !(1u16 << fan_idx)
+}
+
+unsafe fn open_smc() -> Result<SmcConn, String> {
+    let matching = IOServiceMatching(c"AppleSMC".as_ptr());
     if matching.is_null() {
         return Err("AppleSMC not found".into());
     }
@@ -319,7 +351,7 @@ unsafe fn open_smc() -> Result<u32, String> {
     if open_res != 0 {
         return Err(format!("Failed to open AppleSMC (code {open_res})"));
     }
-    Ok(conn)
+    Ok(SmcConn(conn))
 }
 
 unsafe fn smc_key_info(conn: u32, key: &[u8; 4]) -> Option<(u32, u32)> {
@@ -443,13 +475,26 @@ unsafe fn verify_fan_auto_state(conn: u32, fan_idx: u8) -> bool {
     false
 }
 
+unsafe fn read_fs_mask(conn: u32) -> u16 {
+    smc_read(conn, b"FS! ")
+        .and_then(|(bytes, size, _)| {
+            if size >= 2 {
+                Some(u16::from_be_bytes([bytes[0], bytes[1]]))
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0)
+}
+
 unsafe fn restore_single_fan_auto(conn: u32, fan_idx: u8) -> Result<(), String> {
     let d = b'0' + fan_idx;
     let k_md = [b'F', d, b'M', b'd'];
     for _ in 0..3 {
         let _ = smc_write(conn, &k_md, &[0u8]);
-        let _ = smc_write(conn, b"FS! ", &[0u8, 0u8]);
-        if smc_key_info(conn, b"Ftst").is_some() {
+        let next_mask = clear_manual_fan_bit(read_fs_mask(conn), fan_idx);
+        let _ = smc_write(conn, b"FS! ", &next_mask.to_be_bytes());
+        if next_mask == 0 && smc_key_info(conn, b"Ftst").is_some() {
             let _ = smc_write(conn, b"Ftst", &[0u8]);
         }
         if verify_fan_auto_state(conn, fan_idx) {
@@ -536,7 +581,7 @@ fn run_watchdog(expected_ppid: i32, heartbeat_timeout_ms: Option<u64>) -> Result
         if let Ok(conn) = open_smc() {
             let mut last_err = None;
             for _ in 0..3 {
-                match restore_all_fans_auto(conn) {
+                match restore_all_fans_auto(conn.0) {
                     Ok(()) => {
                         last_err = None;
                         break;
@@ -550,7 +595,6 @@ fn run_watchdog(expected_ppid: i32, heartbeat_timeout_ms: Option<u64>) -> Result
             if let Some(err) = last_err {
                 eprintln!("exis-fan-helper watchdog restore failed: {err}");
             }
-            IOServiceClose(conn);
         } else {
             eprintln!("exis-fan-helper watchdog failed to open AppleSMC");
         }
@@ -569,34 +613,14 @@ fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
 
     unsafe {
         let conn = open_smc()?;
-        let result = match cmd {
+        match cmd {
             HelperCommand::Auto { fan_idx } => {
-                if let Some(count) = read_fan_count(conn) {
-                    if fan_idx >= count {
-                        Err(format!(
-                            "Fan index {fan_idx} unavailable (detected {count} fan(s))"
-                        ))
-                    } else {
-                        restore_single_fan_auto(conn, fan_idx)
-                    }
-                } else {
-                    Err("Unable to read FNum (fan count unknown); refusing unverified fan restore".into())
-                }
+                validate_fan_index_against_count(fan_idx, read_fan_count(conn.0))?;
+                restore_single_fan_auto(conn.0, fan_idx)
             }
-            HelperCommand::AutoAll => restore_all_fans_auto(conn),
+            HelperCommand::AutoAll => restore_all_fans_auto(conn.0),
             HelperCommand::Set { fan_idx, req_rpm } => {
-                if let Some(count) = read_fan_count(conn) {
-                    if count == 0 {
-                        IOServiceClose(conn);
-                        return Err("No hardware fans detected on this Mac".into());
-                    }
-                    if fan_idx >= count {
-                        IOServiceClose(conn);
-                        return Err(format!(
-                            "Fan index {fan_idx} unavailable (detected {count} fan(s))"
-                        ));
-                    }
-                }
+                validate_fan_index_against_count(fan_idx, read_fan_count(conn.0))?;
 
                 let d = b'0' + fan_idx;
                 let k_md = [b'F', d, b'M', b'd'];
@@ -604,47 +628,36 @@ fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
                 let k_mn = [b'F', d, b'M', b'n'];
                 let k_mx = [b'F', d, b'M', b'x'];
 
-                let hw_min = smc_read(conn, &k_mn).and_then(|(b, s, t)| decode_rpm(&b, s, t));
-                let hw_max = smc_read(conn, &k_mx).and_then(|(b, s, t)| decode_rpm(&b, s, t));
-                let clamped = match clamp_target_rpm(req_rpm, hw_min, hw_max) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        IOServiceClose(conn);
-                        return Err(e);
-                    }
-                };
+                let hw_min = smc_read(conn.0, &k_mn).and_then(|(b, s, t)| decode_rpm(&b, s, t));
+                let hw_max = smc_read(conn.0, &k_mx).and_then(|(b, s, t)| decode_rpm(&b, s, t));
+                let clamped = clamp_target_rpm(req_rpm, hw_min, hw_max)?;
 
                 // Unlock thermalmonitord on Apple Silicon if Ftst exists
-                if smc_key_info(conn, b"Ftst").is_some() {
-                    let _ = smc_write(conn, b"Ftst", &[1u8]);
+                if smc_key_info(conn.0, b"Ftst").is_some() {
+                    let _ = smc_write(conn.0, b"Ftst", &[1u8]);
                     thread::sleep(Duration::from_millis(60));
                 }
 
-                // Enable manual mode on target fan
-                if !smc_write(conn, &k_md, &[1u8]) {
-                    let mask = 1u16 << fan_idx;
-                    let _ = smc_write(conn, b"FS! ", &mask.to_be_bytes());
+                // Enable manual mode on target fan without clearing other fans' FS! bits
+                if !smc_write(conn.0, &k_md, &[1u8]) {
+                    let mask = set_manual_fan_bit(read_fs_mask(conn.0), fan_idx);
+                    let _ = smc_write(conn.0, b"FS! ", &mask.to_be_bytes());
                 }
 
-                match smc_key_info(conn, &k_tg) {
-                    Some((size, dtype)) => match encode_rpm_payload(clamped, size, dtype) {
-                        Ok(payload) => {
-                            if smc_write(conn, &k_tg, &payload) {
-                                Ok(())
-                            } else {
-                                Err("SMC write rejected (run with root privileges)".into())
-                            }
+                match smc_key_info(conn.0, &k_tg) {
+                    Some((size, dtype)) => {
+                        let payload = encode_rpm_payload(clamped, size, dtype)?;
+                        if smc_write(conn.0, &k_tg, &payload) {
+                            Ok(())
+                        } else {
+                            Err("SMC write rejected (run with root privileges)".into())
                         }
-                        Err(e) => Err(e),
-                    },
+                    }
                     None => Err("Target fan RPM SMC key not found".into()),
                 }
             }
             HelperCommand::Watch { .. } => unreachable!(),
-        };
-
-        IOServiceClose(conn);
-        result
+        }
     }
 }
 
@@ -837,5 +850,32 @@ mod tests {
         assert!(!is_heartbeat_expired(Duration::from_millis(9_999), 10_000));
         assert!(is_heartbeat_expired(Duration::from_millis(10_000), 10_000));
         assert!(is_heartbeat_expired(Duration::from_millis(15_000), 10_000));
+    }
+
+    #[test]
+    fn fan_index_validation_fails_closed_when_fnum_missing_or_out_of_bounds() {
+        assert!(validate_fan_index_against_count(0, None).is_err());
+        assert!(validate_fan_index_against_count(0, Some(0)).is_err());
+        assert!(validate_fan_index_against_count(2, Some(2)).is_err());
+        assert_eq!(validate_fan_index_against_count(0, Some(2)), Ok(2));
+        assert_eq!(validate_fan_index_against_count(1, Some(2)), Ok(2));
+    }
+
+    #[test]
+    fn fs_manual_bitmask_preserves_other_fans_state() {
+        let m1 = set_manual_fan_bit(0b0000, 0);
+        assert_eq!(m1, 0b0001);
+        let m2 = set_manual_fan_bit(m1, 1);
+        assert_eq!(m2, 0b0011);
+        let m3 = clear_manual_fan_bit(m2, 0);
+        assert_eq!(m3, 0b0010);
+        let m4 = clear_manual_fan_bit(m3, 1);
+        assert_eq!(m4, 0b0000);
+    }
+
+    #[test]
+    fn fs_bitmask_operations_are_idempotent() {
+        assert_eq!(set_manual_fan_bit(0b0010, 1), 0b0010);
+        assert_eq!(clear_manual_fan_bit(0b0010, 0), 0b0010);
     }
 }
