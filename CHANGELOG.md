@@ -3,6 +3,18 @@
 
 
 
+## [2.4.2] - 2026-12-23
+
+### Thermal, Hardware & Watchdog Safety
+- Preserved multi-fan `FS!` manual control bitmasks during `set` and single-fan `auto` restores (clearing `Ftst` only when the resulting mask is zero).
+- Enforced fail-closed `FNum` validation in `exis-fan-helper set`, wrapped AppleSMC handles in RAII `SmcConn` (`Drop`), and added null-pointer guards across CoreFoundation `IOHID` / `CFRelease` paths.
+- Added lock-free bounded watchdog reaping (closing stdin first for clean `POLLHUP` exit on `setuid root` helper) and hooked `tauri::RunEvent::Exit` to restore fans to macOS Automatic immediately on `Cmd+Q`, Dock Quit, and logout.
+
+### Security & Reliability Hardening
+- Fixed a policy scanner blind spot in unit tests and `policy-check.yml` so the entire production body of `src/main.rs` is scanned (39/39 tests passing).
+- Hardened local AI HTTP probes in `src/ai.rs` with `max_redirects(0)`, `proxy(None)`, and 512 KB bounded body reads.
+- Tightened atomic config persistence (`create_new(true)` + Unix `0600`), added XML escaping and atomic writes for LaunchAgent plists, and reaped detached helper subprocesses.
+
 ## [2.4.1] - 2026-12-23
 
 ### Security & Reliability Hardening (P1)
