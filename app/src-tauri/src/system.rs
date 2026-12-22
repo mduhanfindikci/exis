@@ -142,6 +142,21 @@ pub(crate) fn is_launch_at_login() -> bool {
     }
 }
 
+pub(crate) fn xml_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 pub(crate) fn set_launch_at_login_impl(enable: bool) {
     let plist = launch_agent_path();
     let uid = Command::new("/usr/bin/id").arg("-u").output().ok()
@@ -158,11 +173,28 @@ pub(crate) fn set_launch_at_login_impl(enable: bool) {
     if let Some(parent) = plist.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    let escaped_exe = xml_escape(&exe_path.to_string_lossy());
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.mduhanfindikci.exis</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>{}</string>\n    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n",
-        exe_path.to_string_lossy()
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.mduhanfindikci.exis</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>{escaped_exe}</string>\n    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n"
     );
-    let _ = fs::write(&plist, content);
+    let tmp = plist.with_extension(format!("plist.tmp.{}", std::process::id()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o644);
+    }
+    if let Ok(mut f) = opts.open(&tmp) {
+        if f.write_all(content.as_bytes()).and_then(|_| f.sync_all()).is_ok() {
+            drop(f);
+            if fs::rename(&tmp, &plist).is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
 }
 
 pub(crate) fn unload_ollama_impl() -> usize {

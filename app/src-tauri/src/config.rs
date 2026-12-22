@@ -152,7 +152,15 @@ impl AppConfig {
             .map_err(|e| format!("Yapılandırma serileştirilemedi: {e}"))?;
         let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp = p.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
-        let mut file = fs::File::create(&tmp)
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut file = opts
+            .open(&tmp)
             .map_err(|e| format!("Geçici yapılandırma dosyası oluşturulamadı: {e}"))?;
         if let Err(e) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
             let _ = fs::remove_file(&tmp);

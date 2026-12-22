@@ -35,7 +35,7 @@ pub(crate) fn verify_ai_service_http(port: u16) -> bool {
     for path in paths {
         let url = format!("http://127.0.0.1:{port}{path}");
         if let Ok(resp) = agent.get(&url).call() {
-            if let Ok(body) = resp.into_body().read_to_string() {
+            if let Ok(body) = read_bounded_body(resp, MAX_LOCAL_HTTP_BODY_BYTES) {
                 if is_valid_ai_health_body(port, &body) {
                     return true;
                 }
@@ -58,28 +58,43 @@ pub(crate) fn probe_port(name: &str, port: u16) -> PortStatus {
     }
 }
 
+const MAX_LOCAL_HTTP_BODY_BYTES: u64 = 512 * 1024;
+
+pub(crate) fn read_bounded_body(
+    resp: ureq::http::Response<ureq::Body>,
+    max_bytes: u64,
+) -> Result<String, ureq::Error> {
+    let mut body = resp.into_body();
+    body.with_config().limit(max_bytes).read_to_string()
+}
+
 pub(crate) fn local_http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .proxy(None)
         .build()
         .new_agent()
 }
 
 pub(crate) fn fetch_ollama_loaded() -> Result<Vec<OllamaModel>, ()> {
-    let resp = local_http_agent(Duration::from_millis(220)).get("http://127.0.0.1:11434/api/ps").call()
+    let resp = local_http_agent(Duration::from_millis(220))
+        .get("http://127.0.0.1:11434/api/ps")
+        .call()
         .map_err(|_| ())?;
-    let body = resp.into_body().read_to_string().map_err(|_| ())?;
+    let body = read_bounded_body(resp, MAX_LOCAL_HTTP_BODY_BYTES).map_err(|_| ())?;
     let parsed: OllamaPsResponse = serde_json::from_str(&body).map_err(|_| ())?;
     Ok(parsed.models)
 }
 
 pub(crate) fn fetch_installed_models() -> Vec<InstalledModel> {
-    let Ok(resp) = local_http_agent(Duration::from_millis(220)).get("http://127.0.0.1:11434/api/tags").call()
+    let Ok(resp) = local_http_agent(Duration::from_millis(220))
+        .get("http://127.0.0.1:11434/api/tags")
+        .call()
     else {
         return Vec::new();
     };
-    let mut models = resp
-        .into_body().read_to_string()
+    let mut models = read_bounded_body(resp, MAX_LOCAL_HTTP_BODY_BYTES)
         .ok()
         .and_then(|b| serde_json::from_str::<OllamaTagsResponse>(&b).ok())
         .map(|r| r.models)
@@ -89,9 +104,11 @@ pub(crate) fn fetch_installed_models() -> Vec<InstalledModel> {
 }
 
 pub(crate) fn fetch_lm_studio_models() -> Option<Vec<String>> {
-    let resp = local_http_agent(Duration::from_millis(180)).get("http://127.0.0.1:1234/v1/models").call()
+    let resp = local_http_agent(Duration::from_millis(180))
+        .get("http://127.0.0.1:1234/v1/models")
+        .call()
         .ok()?;
-    let body = resp.into_body().read_to_string().ok()?;
+    let body = read_bounded_body(resp, MAX_LOCAL_HTTP_BODY_BYTES).ok()?;
     let parsed: OpenAiModelsResponse = serde_json::from_str(&body).ok()?;
     Some(parsed.data.into_iter().map(|m| m.id).collect())
 }
