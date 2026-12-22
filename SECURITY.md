@@ -28,7 +28,7 @@ sudo rmdir "/Library/Application Support/EXIS" 2>/dev/null || true
 
 ## Application Hardening
 
-- **Strict CSP:** `tauri.conf.json` enforces `default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, and `frame-ancestors 'none'` with zero `unsafe-eval` and zero wildcard origins; all scripts and stylesheets are externalized (`style.css`, `app.js`). Attribute-level `script-src-attr` / `style-src-attr` allowances are scoped strictly to bundled local DOM attributes and scheduled for full `addEventListener` migration in v2.1.
+- **Strict CSP:** `tauri.conf.json` enforces `default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `base-uri 'none'`, and `frame-ancestors 'none'` with zero `unsafe-inline`, zero `unsafe-eval`, and zero wildcard origins; all scripts and stylesheets are externalized (`style.css`, `app.js`) with event delegation and zero inline `on*=` or `style=` attributes.
 - **Zero Telemetry:** EXIS makes zero external internet requests. Local AI discovery probes only `127.0.0.1`.
 - **Automated Security Gates:** Every commit and pull request runs `cargo test` (including dedicated `exis-fan-helper` security tests), `cargo clippy --all-targets -- -D warnings`, `cargo audit` (RustSec CVE scan), and GitHub CodeQL static analysis.
 
