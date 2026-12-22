@@ -270,59 +270,67 @@ mod inner {
             let usage_val: i32 = 5;
             let v_page = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &page_val as *const _ as *const c_void);
             let v_usage = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &usage_val as *const _ as *const c_void);
-            let keys = [k_page, k_usage];
-            let vals = [v_page, v_usage];
-            let dict = CFDictionaryCreate(
-                null(),
-                keys.as_ptr(),
-                vals.as_ptr(),
-                2,
-                &kCFTypeDictionaryKeyCallBacks as *const CfOpaque as *const c_void,
-                &kCFTypeDictionaryValueCallBacks as *const CfOpaque as *const c_void,
-            );
-            IOHIDEventSystemClientSetMatching(client, dict);
-            let services = IOHIDEventSystemClientCopyServices(client);
-            if !services.is_null() {
-                let prod_key = make_cf(c"Product");
-                let count = CFArrayGetCount(services);
-                for i in 0..count {
-                    let svc = CFArrayGetValueAtIndex(services, i);
-                    if svc.is_null() {
-                        continue;
-                    }
-                    let event = IOHIDServiceClientCopyEvent(svc, K_IOHID_EVENT_TYPE_TEMPERATURE, 0, 0);
-                    if event.is_null() {
-                        continue;
-                    }
-                    let temp = IOHIDEventGetFloatValue(event, (K_IOHID_EVENT_TYPE_TEMPERATURE as u32) << 16);
-                    CFRelease(event);
-                    if !temp.is_finite() || !(12.0..=115.0).contains(&temp) {
-                        continue;
-                    }
-                    let name_ref = IOHIDServiceClientCopyProperty(svc, prod_key);
-                    if !name_ref.is_null() {
-                        let mut buf = [0i8; 256];
-                        if CFStringGetCString(name_ref, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8) {
-                            let name = CStr::from_ptr(buf.as_ptr()).to_string_lossy().to_lowercase();
-                            if name.contains("tcal") {
-                                // Skip calibration constants!
-                            } else if name.contains("nand") {
-                                nand_temps.push(temp);
-                            } else if name.contains("tdie") {
-                                pmu_dies.push(temp);
+            let dict = if !k_page.is_null() && !k_usage.is_null() && !v_page.is_null() && !v_usage.is_null() {
+                let keys = [k_page, k_usage];
+                let vals = [v_page, v_usage];
+                CFDictionaryCreate(
+                    null(),
+                    keys.as_ptr(),
+                    vals.as_ptr(),
+                    2,
+                    &kCFTypeDictionaryKeyCallBacks as *const CfOpaque as *const c_void,
+                    &kCFTypeDictionaryValueCallBacks as *const CfOpaque as *const c_void,
+                )
+            } else {
+                null()
+            };
+            if !dict.is_null() {
+                IOHIDEventSystemClientSetMatching(client, dict);
+                let services = IOHIDEventSystemClientCopyServices(client);
+                if !services.is_null() {
+                    let prod_key = make_cf(c"Product");
+                    if !prod_key.is_null() {
+                        let count = CFArrayGetCount(services);
+                        for i in 0..count {
+                            let svc = CFArrayGetValueAtIndex(services, i);
+                            if svc.is_null() {
+                                continue;
+                            }
+                            let event = IOHIDServiceClientCopyEvent(svc, K_IOHID_EVENT_TYPE_TEMPERATURE, 0, 0);
+                            if event.is_null() {
+                                continue;
+                            }
+                            let temp = IOHIDEventGetFloatValue(event, (K_IOHID_EVENT_TYPE_TEMPERATURE as u32) << 16);
+                            CFRelease(event);
+                            if !temp.is_finite() || !(12.0..=115.0).contains(&temp) {
+                                continue;
+                            }
+                            let name_ref = IOHIDServiceClientCopyProperty(svc, prod_key);
+                            if !name_ref.is_null() {
+                                let mut buf = [0i8; 256];
+                                if CFStringGetCString(name_ref, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8) {
+                                    let name = CStr::from_ptr(buf.as_ptr()).to_string_lossy().to_lowercase();
+                                    if name.contains("tcal") {
+                                        // Skip calibration constants!
+                                    } else if name.contains("nand") {
+                                        nand_temps.push(temp);
+                                    } else if name.contains("tdie") {
+                                        pmu_dies.push(temp);
+                                    }
+                                }
+                                CFRelease(name_ref);
                             }
                         }
-                        CFRelease(name_ref);
+                        CFRelease(prod_key);
                     }
+                    CFRelease(services);
                 }
-                CFRelease(prod_key);
-                CFRelease(services);
+                CFRelease(dict);
             }
-            CFRelease(dict);
-            CFRelease(v_usage);
-            CFRelease(v_page);
-            CFRelease(k_usage);
-            CFRelease(k_page);
+            if !v_usage.is_null() { CFRelease(v_usage); }
+            if !v_page.is_null() { CFRelease(v_page); }
+            if !k_usage.is_null() { CFRelease(k_usage); }
+            if !k_page.is_null() { CFRelease(k_page); }
             CFRelease(client);
         }
 
