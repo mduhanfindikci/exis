@@ -3,6 +3,17 @@
 
 
 
+## [2.4.1] - 2026-12-23
+
+### Security & Reliability Hardening (P1)
+- Pinned all 30+ backend `Command::new` invocations and privileged `osascript` install/uninstall shell binaries to SIP-protected absolute paths (`/bin`, `/usr/bin`, `/usr/sbin`) to eliminate PATH hijacking exposure.
+- Removed all remaining production `.unwrap()` / `.expect()` panic points across Rust modules (including `mac_hw` FFI strings via compile-time `c"..."` literals and self-healing `Mutex<Option<System>>` in `system.rs`), enforced by automated unit tests (34/34) and Ubuntu CI policy checks.
+- Hardened frontend polling (`refreshInFlight` overlap guard) and wrapped all Tauri `invoke()` IPC calls against unhandled promise rejections.
+
+### Architecture & Release Automation
+- Modularized `src/main.rs` (3,240 → 719 lines) into dedicated `ai`, `commands`, `config`, `gpu`, `mac_hw`, `models`, `system`, and `thermal` modules with zero behavior changes.
+- Moved `release.yml` Homebrew Cask PR automation to `ubuntu-latest` with `sha256sum`, `gh attestation verify` (SLSA Build Provenance), and `ruby -c` validation to eliminate macOS runner queue timeouts.
+
 ## [2.4.0] - 2026-12-22
 
 ### Release Integrity Notice
