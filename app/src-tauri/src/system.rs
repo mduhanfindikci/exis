@@ -12,7 +12,7 @@ pub(crate) fn parse_mem_pressure(raw: &str) -> &'static str {
 }
 
 pub(crate) fn read_sysctl(key: &str) -> String {
-    Command::new("sysctl")
+    Command::new("/usr/sbin/sysctl")
         .args(["-n", key])
         .output()
         .ok()
@@ -21,7 +21,7 @@ pub(crate) fn read_sysctl(key: &str) -> String {
 }
 
 pub(crate) fn read_os_version() -> String {
-    let ver = Command::new("sw_vers")
+    let ver = Command::new("/usr/bin/sw_vers")
         .args(["-productVersion"])
         .output()
         .ok()
@@ -95,7 +95,7 @@ pub(crate) fn is_safely_closable_app(name: &str) -> bool {
 pub(crate) fn quit_gui_app(app_name: &str) {
     let safe = app_name.replace('"', "");
     let script = format!("tell application \"{}\" to quit", safe);
-    let _ = Command::new("osascript").args(["-e", &script]).output();
+    let _ = Command::new("/usr/bin/osascript").args(["-e", &script]).output();
 }
 
 pub(crate) fn fmt_bytes_short(bytes: u64) -> String {
@@ -123,14 +123,14 @@ pub(crate) fn is_launch_at_login() -> bool {
     if !launch_agent_path().exists() {
         return false;
     }
-    let uid = Command::new("id")
+    let uid = Command::new("/usr/bin/id")
         .arg("-u")
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|| "501".into());
     let domain = format!("gui/{uid}");
-    match Command::new("launchctl")
+    match Command::new("/bin/launchctl")
         .args(["print-disabled", &domain])
         .output()
     {
@@ -144,11 +144,11 @@ pub(crate) fn is_launch_at_login() -> bool {
 
 pub(crate) fn set_launch_at_login_impl(enable: bool) {
     let plist = launch_agent_path();
-    let uid = Command::new("id").arg("-u").output().ok()
+    let uid = Command::new("/usr/bin/id").arg("-u").output().ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|| "501".into());
     let domain = format!("gui/{}", uid);
-    let _ = Command::new("launchctl").args(["bootout", &domain, &plist.to_string_lossy()]).output();
+    let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist.to_string_lossy()]).output();
     if !enable {
         let _ = fs::remove_file(&plist);
         return;
@@ -388,7 +388,7 @@ pub(crate) fn format_tray_title(cfg: &AppConfig, ram_pct: f64, temp_c: Option<f6
 }
 
 pub(crate) fn read_launchctl_env(key: &str) -> String {
-    Command::new("launchctl").args(["getenv", key]).output().ok()
+    Command::new("/bin/launchctl").args(["getenv", key]).output().ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default()
 }

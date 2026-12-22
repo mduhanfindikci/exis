@@ -3,7 +3,7 @@
 #[cfg(target_os = "macos")]
 mod inner {
     use crate::{FanInfo, TempSensor};
-    use std::ffi::{c_char, c_void, CStr, CString};
+    use std::ffi::{c_char, c_void, CStr};
     use std::process::Command;
     use std::ptr::null;
     use std::sync::OnceLock;
@@ -111,8 +111,7 @@ mod inner {
 
     fn open_smc() -> Option<u32> {
         unsafe {
-            let cname = CString::new("AppleSMC").unwrap();
-            let matching = IOServiceMatching(cname.as_ptr());
+            let matching = IOServiceMatching(c"AppleSMC".as_ptr());
             if matching.is_null() {
                 return None;
             }
@@ -200,7 +199,7 @@ mod inner {
     fn ssd_display_name() -> &'static str {
         static SSD_NAME: OnceLock<String> = OnceLock::new();
         SSD_NAME.get_or_init(|| {
-            if let Ok(out) = Command::new("diskutil").args(["info", "disk0"]).output() {
+            if let Ok(out) = Command::new("/usr/sbin/diskutil").args(["info", "disk0"]).output() {
                 let s = String::from_utf8_lossy(&out.stdout);
                 for line in s.lines() {
                     if line.contains("Device / Media Name:") {
@@ -258,16 +257,15 @@ mod inner {
         let mut nand_temps = Vec::new();
 
         unsafe {
-            let make_cf = |s: &str| {
-                let c = CString::new(s).unwrap();
-                CFStringCreateWithCString(null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8)
+            let make_cf = |s: &CStr| {
+                CFStringCreateWithCString(null(), s.as_ptr(), K_CF_STRING_ENCODING_UTF8)
             };
             let client = IOHIDEventSystemClientCreate(null());
             if client.is_null() {
                 return (None, None);
             }
-            let k_page = make_cf("PrimaryUsagePage");
-            let k_usage = make_cf("PrimaryUsage");
+            let k_page = make_cf(c"PrimaryUsagePage");
+            let k_usage = make_cf(c"PrimaryUsage");
             let page_val: i32 = 0xff00;
             let usage_val: i32 = 5;
             let v_page = CFNumberCreate(null(), K_CF_NUMBER_SINT32_TYPE, &page_val as *const _ as *const c_void);
@@ -285,7 +283,7 @@ mod inner {
             IOHIDEventSystemClientSetMatching(client, dict);
             let services = IOHIDEventSystemClientCopyServices(client);
             if !services.is_null() {
-                let prod_key = make_cf("Product");
+                let prod_key = make_cf(c"Product");
                 let count = CFArrayGetCount(services);
                 for i in 0..count {
                     let svc = CFArrayGetValueAtIndex(services, i);

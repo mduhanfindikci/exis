@@ -716,4 +716,38 @@ mod tests {
         }
         assert_eq!(st.phase, ThermalPhase::Ramping);
     }
+
+    #[test]
+    fn production_commands_use_absolute_paths_only() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let files = [
+            "ai.rs",
+            "commands.rs",
+            "config.rs",
+            "gpu.rs",
+            "mac_hw.rs",
+            "main.rs",
+            "models.rs",
+            "system.rs",
+            "thermal.rs",
+            "bin/fan_helper.rs",
+        ];
+        for rel in files {
+            let content = fs::read_to_string(src_dir.join(rel))
+                .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
+            let prod = content.split("#[cfg(test)]").next().unwrap_or("");
+            for (idx, line) in prod.lines().enumerate() {
+                if let Some(pos) = line.find("Command::new(\"") {
+                    let arg = &line[pos + "Command::new(\"".len()..];
+                    assert!(
+                        arg.starts_with('/'),
+                        "relative Command::new binary in {}:{}: {}",
+                        rel,
+                        idx + 1,
+                        line.trim()
+                    );
+                }
+            }
+        }
+    }
 }
