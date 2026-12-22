@@ -740,8 +740,13 @@ const { invoke } = window.__TAURI__.core;
     }
     function restartTimer() {
       if (timer) clearInterval(timer);
-      timer = setInterval(refreshAll, Math.max(2, cfg?.refresh_secs || 3) * 1000);
+      timer = setInterval(() => {
+        if (!document.hidden) refreshAll();
+      }, Math.max(2, cfg?.refresh_secs || 3) * 1000);
     }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshAll();
+    });
     async function closeOneApp(name) {
       try { await invoke('quit_single_app', { appName: name }); await refreshAll(); }
       catch (e) { console.error(e); }
