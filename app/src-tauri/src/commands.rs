@@ -96,7 +96,7 @@ pub(crate) fn install_fan_helper() -> Result<bool, String> {
     let dst_dir = "/Library/Application Support/EXIS";
     let tmp_path = format!("{}/.exis-fan-helper.tmp.$$", dst_dir);
     let shell_cmd = format!(
-        "mkdir -p '{d}' && chown root:wheel '{d}' && chmod 755 '{d}' && rm -f '{t}' && cp '{s}' '{t}' && chown root:wheel '{t}' && chmod 4755 '{t}' && mv -f '{t}' '{h}'",
+        "/bin/mkdir -p '{d}' && /usr/sbin/chown root:wheel '{d}' && /bin/chmod 755 '{d}' && /bin/rm -f '{t}' && /bin/cp '{s}' '{t}' && /usr/sbin/chown root:wheel '{t}' && /bin/chmod 4755 '{t}' && /bin/mv -f '{t}' '{h}'",
         d = dst_dir,
         t = tmp_path,
         s = src_sh,
@@ -107,7 +107,7 @@ pub(crate) fn install_fan_helper() -> Result<bool, String> {
         shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
     );
 
-    let out = Command::new("osascript")
+    let out = Command::new("/usr/bin/osascript")
         .args(["-e", &apple_script])
         .output()
         .map_err(|e| e.to_string())?;
@@ -129,12 +129,12 @@ pub(crate) fn uninstall_fan_helper() -> Result<bool, String> {
         );
     }
     stop_fan_watchdog();
-    let shell_cmd = format!("rm -f '{}' && rmdir '/Library/Application Support/EXIS' 2>/dev/null || true", HELPER_INSTALL_PATH);
+    let shell_cmd = format!("/bin/rm -f '{}' && /bin/rmdir '/Library/Application Support/EXIS' 2>/dev/null || true", HELPER_INSTALL_PATH);
     let apple_script = format!(
         "do shell script \"{}\" with administrator privileges",
         shell_cmd.replace('"', "\\\"")
     );
-    let out = Command::new("osascript").args(["-e", &apple_script]).output().map_err(|e| e.to_string())?;
+    let out = Command::new("/usr/bin/osascript").args(["-e", &apple_script]).output().map_err(|e| e.to_string())?;
     Ok(out.status.success())
 }
 
@@ -163,7 +163,7 @@ pub(crate) fn quit_single_app(app_name: String) {
 }
 
 pub(crate) fn current_uid() -> String {
-    Command::new("id")
+    Command::new("/usr/bin/id")
         .arg("-u")
         .output()
         .ok()
@@ -247,20 +247,20 @@ pub(crate) fn control_ollama(action: String) {
         let plist_str = plist.to_string_lossy().to_string();
         match action.as_str() {
             "start" => {
-                let _ = Command::new("launchctl").args(["bootstrap", &domain, &plist_str]).output();
-                let _ = Command::new("launchctl").args(["kickstart", &target]).output();
+                let _ = Command::new("/bin/launchctl").args(["bootstrap", &domain, &plist_str]).output();
+                let _ = Command::new("/bin/launchctl").args(["kickstart", &target]).output();
             }
             "stop" => {
-                let _ = Command::new("launchctl").args(["bootout", &domain, &plist_str]).output();
-                let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-                let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+                let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist_str]).output();
+                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
             }
             "restart" => {
-                let _ = Command::new("launchctl").args(["bootout", &domain, &plist_str]).output();
-                let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-                let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+                let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist_str]).output();
+                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
                 thread::sleep(Duration::from_millis(800));
-                let _ = Command::new("launchctl").args(["bootstrap", &domain, &plist_str]).output();
+                let _ = Command::new("/bin/launchctl").args(["bootstrap", &domain, &plist_str]).output();
             }
             _ => {}
         }
@@ -268,16 +268,16 @@ pub(crate) fn control_ollama(action: String) {
     }
 
     match action.as_str() {
-        "start" => { let _ = Command::new("open").args(["-a", "Ollama"]).spawn(); }
+        "start" => { let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).spawn(); }
         "stop" => {
-            let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).spawn();
-            let _ = Command::new("pkill").args(["-x", "ollama"]).spawn();
+            let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).spawn();
+            let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).spawn();
         }
         "restart" => {
-            let _ = Command::new("osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
-            let _ = Command::new("pkill").args(["-x", "ollama"]).output();
+            let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
+            let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
             thread::sleep(Duration::from_millis(1000));
-            let _ = Command::new("open").args(["-a", "Ollama"]).spawn();
+            let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).spawn();
         }
         _ => {}
     }
@@ -347,7 +347,7 @@ pub(crate) fn set_ollama_tuning(tuning: OllamaTuning, restart_ollama: bool) -> O
         ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
     ];
     for (k, v) in pairs {
-        let _ = Command::new("launchctl").args(["setenv", k, v]).output();
+        let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
     }
     if let Some((_, plist)) = find_ollama_launch_agent() {
         for (k, v) in pairs {
@@ -360,7 +360,7 @@ pub(crate) fn set_ollama_tuning(tuning: OllamaTuning, restart_ollama: bool) -> O
 
 #[tauri::command]
 pub(crate) fn copy_text(text: String) {
-    if let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
+    if let Ok(mut child) = Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).spawn() {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(text.as_bytes());
         }
@@ -370,7 +370,7 @@ pub(crate) fn copy_text(text: String) {
 
 #[tauri::command]
 pub(crate) fn open_activity_monitor() {
-    let _ = Command::new("open").args(["-a", "Activity Monitor"]).spawn();
+    let _ = Command::new("/usr/bin/open").args(["-a", "Activity Monitor"]).spawn();
 }
 
 #[tauri::command]
