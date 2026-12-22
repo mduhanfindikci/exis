@@ -486,6 +486,7 @@ const { invoke } = window.__TAURI__.core;
         `${t('repHw')}: ${s.chip_name} (${s.model_id || 'Mac'}) · ${s.os_version}`,
         `${t('repRam')}: ${s.ram_pct.toFixed(1)}% (${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}) | ${t('freeLbl')}: ${fmtBytes(s.avail_mem)} | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`,
         `${t('repSwapGpu')}: Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | GPU Wired Max: ${s.gpu_limit_gb.toFixed(1)} GB | CPU: ${Math.round(s.cpu_pct)}%`,
+        `GPU Telemetry (${s.gpu_model || 'Apple Silicon GPU'}): Util ${(typeof s.gpu_utilization_pct === 'number') ? Math.round(s.gpu_utilization_pct) + '%' : 'N/A'} | Unified GPU Mem: ${(typeof s.gpu_unified_mem_bytes === 'number') ? fmtBytes(s.gpu_unified_mem_bytes) : 'N/A'}`,
         `${t('repStorage')}: ${t('ssdFreeLbl')} ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`,
         `${t('repTemp')}: CPU ${fmtTemp(s.cpu_temp_c)} (${tState}) | GPU ${fmtTemp(s.gpu_temp_c)} | SSD ${fmtTemp(s.ssd_temp_c)} | ${t('repSensorCnt')}: ${s.sensors.length}`,
         `${t('repCool')}: ${fanStr} | ${t('repProfile')}: ${activePreset}`,
@@ -508,6 +509,12 @@ const { invoke } = window.__TAURI__.core;
       document.getElementById('ramDetail').textContent = `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`;
       document.getElementById('ramFreeDetail').textContent = `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`;
       document.getElementById('swapVal').textContent = fmtBytes(s.used_swap);
+      const gpuUtilEl = document.getElementById('gpuUtilVal');
+      if (gpuUtilEl) gpuUtilEl.textContent = (typeof s.gpu_utilization_pct === 'number' && Number.isFinite(s.gpu_utilization_pct)) ? `${Math.round(s.gpu_utilization_pct)}%` : '—';
+      const gpuMemEl = document.getElementById('gpuUnifiedMemVal');
+      if (gpuMemEl) gpuMemEl.textContent = (typeof s.gpu_unified_mem_bytes === 'number' && Number.isFinite(s.gpu_unified_mem_bytes)) ? fmtBytes(s.gpu_unified_mem_bytes) : '—';
+      const gpuTsEl = document.getElementById('gpuUpdatedVal');
+      if (gpuTsEl) gpuTsEl.textContent = (typeof s.gpu_updated_at_epoch === 'number') ? new Date(s.gpu_updated_at_epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
       document.getElementById('gpuVal').textContent = s.gpu_limit_gb.toFixed(0) + ' GB';
       document.getElementById('cpuVal').textContent = Math.round(s.cpu_pct) + '%';
       document.getElementById('ssdMini').textContent = `${t('ssdFreeLbl')}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`;

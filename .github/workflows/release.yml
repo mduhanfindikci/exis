@@ -55,3 +55,67 @@ jobs:
           files: |
             dist/EXIS-v*-AppleSilicon.dmg
             dist/SHA256SUMS.txt
+
+  update-homebrew:
+    name: Update Homebrew Cask (PR)
+    needs: [build-and-publish]
+    runs-on: macos-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Verify DMG against SHA256SUMS and open tap PR
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::error::HOMEBREW_TAP_TOKEN secret is not configured; cannot open Homebrew tap PR."
+            exit 1
+          fi
+
+          VERSION="${TAG_NAME#v}"
+          DMG_NAME="EXIS-${TAG_NAME}-AppleSilicon.dmg"
+          gh release download "$TAG_NAME" --repo "${{ github.repository }}" -p "$DMG_NAME" -p "SHA256SUMS.txt" --clobber
+
+          EXPECTED_SHA="$(grep -F "$DMG_NAME" SHA256SUMS.txt | awk '{print $1}')"
+          ACTUAL_SHA="$(shasum -a 256 "$DMG_NAME" | awk '{print $1}')"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::SHA256 mismatch for $DMG_NAME (expected=$EXPECTED_SHA actual=$ACTUAL_SHA)"
+            exit 1
+          fi
+
+          TAP_DIR="$(brew --repository)/Library/Taps/mduhanfindikci/homebrew-tap"
+          rm -rf "$TAP_DIR"
+          mkdir -p "$(dirname "$TAP_DIR")"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/mduhanfindikci/homebrew-tap.git" "$TAP_DIR"
+          cd "$TAP_DIR"
+
+          BRANCH="chore/cask-exis-${TAG_NAME}"
+          git checkout -B "$BRANCH" origin/main
+
+          python3 -c 'import re, sys; from pathlib import Path; v, h = sys.argv[1], sys.argv[2]; q = chr(34); p = Path("Casks/exis.rb"); t = p.read_text("utf-8"); t, n1 = re.subn(r"version\s+" + q + "[^" + q + "]+" + q, f"version {q}{v}{q}", t, count=1); t, n2 = re.subn(r"sha256\s+" + q + "[^" + q + "]+" + q, f"sha256 {q}{h}{q}", t, count=1); assert n1 == 1 and n2 == 1, f"Casks/exis.rb mismatch ({n1}, {n2})"; p.write_text(t, "utf-8")' "$VERSION" "$ACTUAL_SHA"
+
+          grep -q "version \"${VERSION}\"" Casks/exis.rb
+          grep -q "sha256 \"${ACTUAL_SHA}\"" Casks/exis.rb
+          brew audit --cask mduhanfindikci/tap/exis
+
+          if git diff --quiet Casks/exis.rb; then
+            echo "Casks/exis.rb is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/exis.rb
+          git commit -m "chore(cask): update exis to ${TAG_NAME}"
+          git push -u origin "$BRANCH" --force-with-lease
+
+          if ! GH_TOKEN="$TAP_TOKEN" gh pr view "$BRANCH" --repo mduhanfindikci/homebrew-tap >/dev/null 2>&1; then
+            GH_TOKEN="$TAP_TOKEN" gh pr create \
+              --repo mduhanfindikci/homebrew-tap \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(cask): update exis to ${TAG_NAME}" \
+              --body "Automated Cask update for EXIS ${TAG_NAME} (SHA256 verified against SHA256SUMS.txt and audited with brew audit --cask)."
+          fi

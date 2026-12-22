@@ -23,10 +23,10 @@ APP_NAME="EXIS.app"
 DMG_NAME="EXIS-v${VERSION}-AppleSilicon.dmg"
 
 echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
-(cd "$TAURI_DIR" && cargo test && cargo clippy --all-targets -- -D warnings)
+(cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
 
 echo "==> [2/6] Building release fan helper (exis-fan-helper)..."
-(cd "$TAURI_DIR" && cargo build --release --bin exis-fan-helper)
+(cd "$TAURI_DIR" && cargo build --locked --release --bin exis-fan-helper)
 
 echo "==> [3/6] Building EXIS.app release bundle..."
 (cd "$APP_DIR" && cargo tauri build --bundles app)

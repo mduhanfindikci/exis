@@ -23,11 +23,11 @@ jobs:
 
       - name: 1. Run Rust unit tests
         working-directory: app/src-tauri
-        run: cargo test
+        run: cargo test --locked
 
       - name: 2. Strict Clippy audit
         working-directory: app/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: 3. Verify strict CSP & frontend assets
         run: |
