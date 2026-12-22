@@ -3,6 +3,23 @@
 
 
 
+## [2.4.0] - 2026-12-22
+
+### Release Integrity Notice
+- Historical tags `v2.2.0` and `v2.3.0` remain immutable, but were tagged before PR #7 (`sysinfo 0.40` / `ureq 3.x`) and PR #8 (Apple Silicon GPU telemetry & Homebrew automation) were merged into `main`. `v2.4.0` is the first verified release tag containing all of those changes plus the P0 hardware safety fixes below.
+
+### Hardware & Thermal Safety (P0)
+- Decoupled an independent 1s monotonic Thermal Safety Controller thread from UI `refresh_secs` (2–60s) and local AI HTTP I/O; removed silent `System::new()` loop exit.
+- Added stdin-pipe `poll(2)` heartbeat/lease monitoring (`exis-fan-helper watch <ppid> [timeout_ms]`) so stalled thermal threads restore all fans to macOS Automatic within 10s.
+- Replaced permissive `any_ok || fs_ok` fan restoration with per-fan AppleSMC read-back verification (`F*Md == 0` / `FS!`) and fail-closed `FNum` handling.
+- Blocked watchdog shutdown and `exis-fan-helper` uninstallation if automatic fan restoration cannot be verified across all fans.
+
+### Telemetry, Reliability & Release Automation
+- Included hardened Apple Silicon GPU telemetry (`ioreg` `AGXAccelerator` strict parser, 500 ms timeout, 5s TTL cache, `gpu_unified_mem_bytes`, `gpu_updated_at_epoch`, and honest `—` fallback).
+- Mapped unreadable `kern.memorystatus_vm_pressure_level` values to `Unknown` / `Bilinmiyor` instead of `Normal`.
+- Switched `AppConfig::save()` to atomic temp-file + `sync_all()` + `rename()` returning `Result`, surfaced save/helper errors in UI, verified AI ports via HTTP health endpoints, and checked `launchctl print-disabled`.
+- Enforced `--locked` Cargo builds in CI and `build-exis.sh`, updated `README.md` to `releases/latest`, updated `SECURITY.md`, and enabled PR-based `update-homebrew` Cask automation.
+
 ## [2.3.0] - 2026-12-21
 
 ### Telemetry & Release Automation
