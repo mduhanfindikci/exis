@@ -27,7 +27,7 @@ const { invoke } = window.__TAURI__.core;
         scanning: 'Taranıyor...', freeLbl: 'Boş', ssdFreeLbl: 'SSD Boş', sensorsUnit: 'sensör',
         sysHidden: 'Sistem gizli', sysAll: 'Tümü', btnQuit: 'Kapat',
         noEngines: 'Aktif yerel AI motoru algılanmadı (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
-        pressureNormal: 'Normal', pressureWarn: 'Uyarı', pressureCrit: 'Kritik',
+        pressureNormal: 'Normal', pressureWarn: 'Uyarı', pressureCrit: 'Kritik', pressureUnknown: 'Bilinmiyor', msgSaveErr: 'Ayarlar kaydedilemedi',
         tempNa: 'Okunamadı', tempCool: 'Serin', tempNormal: 'Normal', tempWarm: 'Sıcak', tempHot: 'Soğut!',
         fitTitle: 'Genel Boyut Rehberi (Q4)', installedTitle: 'Kurulu Ollama Modelleri', btnRefresh: 'Yenile',
         catalogTitle: 'Popüler Yerel AI Modelleri (Bu Mac\'e Uygunluk)', availLbl: 'Kullanılabilir',
@@ -129,7 +129,7 @@ const { invoke } = window.__TAURI__.core;
         scanning: 'Scanning...', freeLbl: 'Free', ssdFreeLbl: 'SSD Free', sensorsUnit: 'sensors',
         sysHidden: 'System hidden', sysAll: 'All', btnQuit: 'Quit',
         noEngines: 'No active local AI engine detected (Ollama, LM Studio, MLX, llama.cpp, ComfyUI).',
-        pressureNormal: 'Normal', pressureWarn: 'Warning', pressureCrit: 'Critical',
+        pressureNormal: 'Normal', pressureWarn: 'Warning', pressureCrit: 'Critical', pressureUnknown: 'Unknown', msgSaveErr: 'Failed to save settings',
         tempNa: 'N/A', tempCool: 'Cool', tempNormal: 'Normal', tempWarm: 'Warm', tempHot: 'Cool Down!',
         fitTitle: 'Universal Size Guide (Q4)', installedTitle: 'Installed Ollama Models', btnRefresh: 'Refresh',
         catalogTitle: 'Popular Local AI Models (Fit for This Mac)', availLbl: 'Available',
@@ -279,12 +279,16 @@ const { invoke } = window.__TAURI__.core;
       const s = String(raw || '').toLowerCase();
       if (s.includes('krit') || s.includes('crit')) return 'crit';
       if (s.includes('uyar') || s.includes('warn')) return 'warn';
-      return 'norm';
+      if (s.includes('norm')) return 'norm';
+      return 'unknown';
     }
 
     function pressureText(raw) {
       const lv = pressureLevel(raw);
-      return lv === 'crit' ? t('pressureCrit') : lv === 'warn' ? t('pressureWarn') : t('pressureNormal');
+      if (lv === 'crit') return t('pressureCrit');
+      if (lv === 'warn') return t('pressureWarn');
+      if (lv === 'norm') return t('pressureNormal');
+      return t('pressureUnknown');
     }
 
     function esc(s) {
@@ -522,7 +526,7 @@ const { invoke } = window.__TAURI__.core;
       const pLv = pressureLevel(s.mem_pressure);
       const pb = document.getElementById('pressureBadge');
       pb.textContent = pressureText(s.mem_pressure);
-      pb.className = 'badge ' + (pLv === 'crit' ? 'b-hot' : pLv === 'warn' ? 'b-warm' : 'b-cool');
+      pb.className = 'badge ' + (pLv === 'crit' ? 'b-hot' : pLv === 'warn' ? 'b-warm' : pLv === 'norm' ? 'b-cool' : 'b-norm');
 
       ramHistory.push(s.ram_pct);
       if (ramHistory.length > 35) ramHistory.shift();
@@ -759,7 +763,25 @@ const { invoke } = window.__TAURI__.core;
       document.getElementById('fixedRpmSlider').value = document.getElementById('fixedRpmNum').value;
       setEditorMode('fixed');
     }
-    async function disableFanHelper() { await invoke('uninstall_fan_helper'); await refreshAll(); }
+    async function disableFanHelper() {
+      try {
+        await invoke('uninstall_fan_helper');
+      } catch (err) {
+        showFanMsg(String(err || 'Helper error'));
+      }
+      await refreshAll();
+    }
+    async function persistConfig(nextCfg) {
+      try {
+        await invoke('save_config', { newCfg: nextCfg });
+        return true;
+      } catch (err) {
+        showFanMsg(`${t('msgSaveErr')}: ${String(err)}`);
+        cfg = await invoke('get_config').catch(() => cfg);
+        renderPresetsUI();
+        return false;
+      }
+    }
     let fanMsgTimer = null;
     function showFanMsg(text) {
       const el = document.getElementById('fanMsg');
@@ -769,7 +791,7 @@ const { invoke } = window.__TAURI__.core;
     }
     async function selectPreset(id) {
       cfg.active_preset_id = id;
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       renderPresetsUI();
       if (id !== 'auto' && !lastSnap?.fan_helper_ready) {
         showFanMsg(t('msgCustomNeedHelper'));
@@ -788,7 +810,7 @@ const { invoke } = window.__TAURI__.core;
       ];
       cfg.active_preset_id = 'auto';
       cfg.ai_cool_preset_id = 'ai_cool';
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       renderPresetsUI();
       showFanMsg(t('msgResetDefaults'));
       setTimeout(refreshAll, 700);
@@ -800,7 +822,7 @@ const { invoke } = window.__TAURI__.core;
       if (cfg.ai_cool_preset_id === id) {
         cfg.ai_cool_preset_id = cfg.presets.find(p => p.mode !== 'auto')?.id || 'ai_cool';
       }
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       renderPresetsUI();
       showFanMsg(removed ? t('msgProfileDeleted', { name: displayPresetName(removed) }) : '');
       setTimeout(refreshAll, 600);
@@ -834,7 +856,7 @@ const { invoke } = window.__TAURI__.core;
       if (existing) Object.assign(existing, item);
       else cfg.presets.push(item);
       cfg.active_preset_id = 'custom_live';
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       renderPresetsUI();
       showFanMsg(lastSnap?.fan_helper_ready ? t('msgCustomApplied') : t('msgCustomNeedHelper'));
       setTimeout(refreshAll, 700);
@@ -863,7 +885,7 @@ const { invoke } = window.__TAURI__.core;
       cfg.presets.push({ id, name, ...ed, builtin: false });
       cfg.active_preset_id = id;
       closeModals();
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       renderPresetsUI();
       showFanMsg(t('msgProfileCreated', { name }));
       setTimeout(refreshAll, 700);
@@ -873,25 +895,25 @@ const { invoke } = window.__TAURI__.core;
       cfg.ai_auto_cool = mode === 'ai';
       cfg.stress_auto_cool = mode === 'stress';
       renderPresetsUI();
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       refreshAll();
     }
     async function toggleThermalGuard(enabled) {
       cfg.thermal_guard_enabled = enabled;
       renderPresetsUI();
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       refreshAll();
     }
     async function setThermalGuardMode(mode) {
       cfg.thermal_guard_enabled = true;
       cfg.thermal_guard_mode = mode;
       renderPresetsUI();
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       refreshAll();
     }
     async function persistFanAutomation() {
       cfg.ai_cool_preset_id = document.getElementById('pAiCoolPreset').value || 'ai_cool';
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       refreshAll();
     }
 
@@ -928,7 +950,7 @@ const { invoke } = window.__TAURI__.core;
       cfg.bar_show_temp = document.getElementById('pBarTemp').checked;
       cfg.bar_show_fan = document.getElementById('pBarFan').checked;
       cfg.bar_show_ai = document.getElementById('pBarAi').checked;
-      await invoke('save_config', { newCfg: cfg });
+      if (!(await persistConfig(cfg))) return;
       applyLang();
       restartTimer();
       refreshAll();

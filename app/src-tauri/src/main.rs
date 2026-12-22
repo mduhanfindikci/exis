@@ -155,14 +155,31 @@ impl AppConfig {
         cfg
     }
 
-    fn save(&self) {
+    fn save(&self) -> Result<(), String> {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
         let p = Self::path();
         if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Yapılandırma dizini oluşturulamadı: {e}"))?;
         }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(p, json);
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Yapılandırma serileştirilemedi: {e}"))?;
+        let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = p.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
+        let mut file = fs::File::create(&tmp)
+            .map_err(|e| format!("Geçici yapılandırma dosyası oluşturulamadı: {e}"))?;
+        if let Err(e) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Yapılandırma diske yazılamadı: {e}"));
         }
+        drop(file);
+        fs::rename(&tmp, &p).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Yapılandırma dosyası atomik olarak güncellenemedi: {e}")
+        })
     }
 }
 
@@ -969,6 +986,8 @@ fn is_fan_helper_ready() -> bool {
     false
 }
 
+const WATCHDOG_HEARTBEAT_TIMEOUT_MS: u64 = 10_000;
+
 fn ensure_fan_watchdog() {
     if !is_fan_helper_ready() {
         return;
@@ -981,15 +1000,35 @@ fn ensure_fan_watchdog() {
         }
         *guard = None;
         let ppid = std::process::id().to_string();
+        let timeout_ms = WATCHDOG_HEARTBEAT_TIMEOUT_MS.to_string();
         if let Ok(child) = Command::new(HELPER_INSTALL_PATH)
             .env_clear()
-            .args(["watch", &ppid])
-            .stdin(std::process::Stdio::null())
+            .args(["watch", &ppid, &timeout_ms])
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
         {
             *guard = Some(child);
+        }
+    }
+}
+
+fn send_fan_watchdog_heartbeat() {
+    use std::io::Write as _;
+    if let Ok(mut guard) = watchdog_slot().lock() {
+        let mut drop_dead = false;
+        if let Some(child) = guard.as_mut() {
+            let write_failed = child
+                .stdin
+                .as_mut()
+                .is_some_and(|stdin| stdin.write_all(b"HB\n").and_then(|_| stdin.flush()).is_err());
+            if !matches!(child.try_wait(), Ok(None)) || write_failed {
+                drop_dead = true;
+            }
+        }
+        if drop_dead {
+            *guard = None;
         }
     }
 }
@@ -1025,6 +1064,15 @@ fn is_valid_temp_c(t: f64) -> bool {
     t.is_finite() && (MIN_VALID_TEMP_C..=MAX_VALID_TEMP_C).contains(&t)
 }
 
+fn parse_mem_pressure(raw: &str) -> &'static str {
+    match raw.trim() {
+        "4" => "Kritik",
+        "2" => "Uyarı",
+        "1" => "Normal",
+        _ => "Bilinmiyor",
+    }
+}
+
 fn apply_fan_auto_all() -> bool {
     if !is_fan_helper_ready() {
         stop_fan_watchdog();
@@ -1043,7 +1091,9 @@ fn apply_fan_auto_all() -> bool {
         }
         per_fan_ok
     };
-    stop_fan_watchdog();
+    if ok {
+        stop_fan_watchdog();
+    }
     ok
 }
 
@@ -1632,10 +1682,55 @@ fn read_os_version() -> String {
     format!("macOS {}", ver)
 }
 
+fn is_valid_ai_health_body(port: u16, body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    match port {
+        8080 => {
+            lower.contains("\"status\"")
+                || lower.contains("\"data\"")
+                || lower.contains("\"models\"")
+                || lower.contains("\"slots\"")
+        }
+        8000 => {
+            lower.contains("\"data\"")
+                || lower.contains("\"object\"")
+                || lower.contains("\"models\"")
+        }
+        8188 => {
+            lower.contains("\"system\"")
+                || lower.contains("\"devices\"")
+                || lower.contains("comfyui")
+        }
+        _ => true,
+    }
+}
+
+fn verify_ai_service_http(port: u16) -> bool {
+    let paths: &[&str] = match port {
+        8080 => &["/health", "/v1/models"],
+        8000 => &["/v1/models"],
+        8188 => &["/system_stats"],
+        _ => return true,
+    };
+    let agent = local_http_agent(Duration::from_millis(180));
+    for path in paths {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        if let Ok(resp) = agent.get(&url).call() {
+            if let Ok(body) = resp.into_body().read_to_string() {
+                if is_valid_ai_health_body(port, &body) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn probe_port(name: &str, port: u16) -> PortStatus {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     let start = Instant::now();
-    let open = TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok();
+    let tcp_open = TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok();
+    let open = tcp_open && verify_ai_service_http(port);
     PortStatus {
         name: name.into(),
         port,
@@ -1760,8 +1855,38 @@ fn launch_agent_path() -> PathBuf {
     PathBuf::from(home).join("Library/LaunchAgents/com.mduhanfindikci.exis.plist")
 }
 
+fn is_service_disabled_in_launchctl(output: &str, label: &str) -> bool {
+    let needle = format!("\"{label}\"");
+    output.lines().any(|line| {
+        if !line.contains(&needle) {
+            return false;
+        }
+        let lower = line.to_ascii_lowercase();
+        lower.contains("=> disabled") || lower.contains("=> true")
+    })
+}
+
 fn is_launch_at_login() -> bool {
-    launch_agent_path().exists()
+    if !launch_agent_path().exists() {
+        return false;
+    }
+    let uid = Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "501".into());
+    let domain = format!("gui/{uid}");
+    match Command::new("launchctl")
+        .args(["print-disabled", &domain])
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            !is_service_disabled_in_launchctl(&stdout, "com.mduhanfindikci.exis")
+        }
+        _ => true,
+    }
 }
 
 fn set_launch_at_login_impl(enable: bool) {
@@ -1836,7 +1961,7 @@ fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: boo
     }
 
     let pressure_raw = read_sysctl("kern.memorystatus_vm_pressure_level");
-    let mem_pressure = match pressure_raw.as_str() { "4" => "Kritik", "2" => "Uyarı", _ => "Normal" }.to_string();
+    let mem_pressure = parse_mem_pressure(&pressure_raw).to_string();
 
     let wired_mb = read_sysctl("iogpu.wired_limit_mb").parse::<u64>().unwrap_or(0);
     let gpu_limit_gb = if wired_mb > 0 { wired_mb as f64 / 1024.0 } else { (total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 0.75 };
@@ -2076,9 +2201,13 @@ fn get_config(state: State<AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-fn save_config(app: tauri::AppHandle, state: State<AppState>, mut new_cfg: AppConfig) {
+fn save_config(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    mut new_cfg: AppConfig,
+) -> Result<(), String> {
     sanitize_config(&mut new_cfg);
-    new_cfg.save();
+    new_cfg.save()?;
     #[cfg(target_os = "macos")]
     {
         let policy = if new_cfg.show_dock_icon {
@@ -2104,6 +2233,7 @@ fn save_config(app: tauri::AppHandle, state: State<AppState>, mut new_cfg: AppCo
         *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
         *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
     });
+    Ok(())
 }
 
 #[tauri::command]
@@ -2170,7 +2300,12 @@ fn install_fan_helper() -> Result<bool, String> {
 
 #[tauri::command]
 fn uninstall_fan_helper() -> Result<bool, String> {
-    apply_fan_auto_all();
+    if is_fan_helper_ready() && !apply_fan_auto_all() {
+        return Err(
+            "Tüm fanların macOS Otomatik moduna döndüğü doğrulanamadı. Güvenlik için watchdog ve exis-fan-helper korunuyor."
+                .into(),
+        );
+    }
     stop_fan_watchdog();
     let shell_cmd = format!("rm -f '{}' && rmdir '/Library/Application Support/EXIS' 2>/dev/null || true", HELPER_INSTALL_PATH);
     let apple_script = format!(
@@ -2512,8 +2647,13 @@ fn main() {
                         let state = app.state::<AppState>();
                         let cfg = {
                             let mut g = state.config.lock().unwrap_or_else(|e| e.into_inner());
-                            g.active_preset_id = pid.to_string();
-                            g.save();
+                            let mut next = g.clone();
+                            next.active_preset_id = pid.to_string();
+                            if let Err(err) = next.save() {
+                                eprintln!("EXIS tray config save failed: {err}");
+                            } else {
+                                *g = next;
+                            }
                             g.clone()
                         };
                         let handle = app.clone();
@@ -2604,44 +2744,116 @@ fn main() {
                 });
             }
 
-            // Live Background Watchdog: Menu Bar Title + Sensor Fan Curve + AI Auto-Cooling + 88°C Safety Lock
-            let handle = app.handle().clone();
-            thread::spawn(move || {
-                let Ok(mut sys) = System::new() else { return; };
-                loop {
-                    let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    sys.refresh_memory();
-                    sys.refresh_cpu_usage();
-                    let total = sys.total_memory();
-                    let used = sys.used_memory();
-                    let ram_pct = if total > 0 { (used as f64 / total as f64) * 100.0 } else { 0.0 };
-                    let high_stress = sys.global_cpu_usage() >= 75.0;
+            // Independent Thermal Safety Controller (1s monotonic) decoupled from UI refresh & AI network I/O
+            let shared_ai_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let shared_high_stress = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
+            let thermal_handle = app.handle().clone();
+            let thermal_ai_flag = std::sync::Arc::clone(&shared_ai_active);
+            let thermal_stress_flag = std::sync::Arc::clone(&shared_high_stress);
+            thread::spawn(move || {
+                let interval = Duration::from_secs(1);
+                loop {
+                    let tick_start = Instant::now();
+                    let cfg = thermal_handle
+                        .state::<AppState>()
+                        .config
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
                     let sensors = mac_hw::read_temp_sensors();
                     let fans = mac_hw::read_fans();
-                    let loaded_count = fetch_ollama_loaded().map(|m| m.len()).unwrap_or(0);
-                    let lm_active = fetch_lm_studio_models().map(|m| !m.is_empty()).unwrap_or(false);
-                    let other_ai_port = probe_port("llama.cpp", 8080).open
-                        || probe_port("MLX", 8000).open
-                        || probe_port("ComfyUI", 8188).open;
-                    let has_active_ai = loaded_count > 0 || lm_active || other_ai_port;
+                    let has_active_ai =
+                        thermal_ai_flag.load(std::sync::atomic::Ordering::Relaxed);
+                    let high_stress =
+                        thermal_stress_flag.load(std::sync::atomic::Ordering::Relaxed);
 
                     let (safety, boost) = {
-                        let st = handle.state::<AppState>();
+                        let st = thermal_handle.state::<AppState>();
                         let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                        apply_fan_preset_tick(&cfg, &sensors, &fans, has_active_ai, high_stress, &mut guard)
+                        apply_fan_preset_tick(
+                            &cfg,
+                            &sensors,
+                            &fans,
+                            has_active_ai,
+                            high_stress,
+                            &mut guard,
+                        )
                     };
                     {
-                        let st = handle.state::<AppState>();
+                        let st = thermal_handle.state::<AppState>();
                         *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
                         *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
                     }
+                    send_fan_watchdog_heartbeat();
 
-                    let cpu_temp = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
+                    let remaining = interval.saturating_sub(tick_start.elapsed());
+                    thread::sleep(if remaining.is_zero() {
+                        Duration::from_millis(50)
+                    } else {
+                        remaining
+                    });
+                }
+            });
+
+            // Background System / AI Telemetry & Menu Bar Tray Updater
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                let mut sys = System::new().ok();
+                loop {
+                    if sys.is_none() {
+                        sys = System::new().ok();
+                    }
+                    let cfg = handle
+                        .state::<AppState>()
+                        .config
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let (ram_pct, high_stress) = if let Some(s) = sys.as_mut() {
+                        s.refresh_memory();
+                        s.refresh_cpu_usage();
+                        let total = s.total_memory();
+                        let used = s.used_memory();
+                        let pct = if total > 0 {
+                            (used as f64 / total as f64) * 100.0
+                        } else {
+                            0.0
+                        };
+                        (pct, s.global_cpu_usage() >= 75.0)
+                    } else {
+                        (0.0, false)
+                    };
+                    shared_high_stress.store(high_stress, std::sync::atomic::Ordering::Relaxed);
+
+                    let loaded_count = fetch_ollama_loaded().map(|m| m.len()).unwrap_or(0);
+                    let lm_active = fetch_lm_studio_models()
+                        .map(|m| !m.is_empty())
+                        .unwrap_or(false);
+                    let other_ai_port = probe_port("llama.cpp", 8080).open
+                        || probe_port("MLX", 8000).open
+                        || probe_port("ComfyUI", 8188).open;
+                    shared_ai_active.store(
+                        loaded_count > 0 || lm_active || other_ai_port,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+
+                    let sensors = mac_hw::read_temp_sensors();
+                    let fans = mac_hw::read_fans();
+                    let cpu_temp = sensors
+                        .iter()
+                        .find(|s| s.name == "CPU Core Average")
+                        .map(|s| s.temp_c)
                         .or_else(|| sensors.first().map(|s| s.temp_c));
                     let fan_rpm = fans.first().map(|f| f.current_rpm);
 
-                    let title = format_tray_title(&cfg, ram_pct, cpu_temp, fan_rpm, loaded_count + usize::from(lm_active));
+                    let title = format_tray_title(
+                        &cfg,
+                        ram_pct,
+                        cpu_temp,
+                        fan_rpm,
+                        loaded_count + usize::from(lm_active),
+                    );
                     if let Some(tray) = handle.tray_by_id("main-tray") {
                         let _ = tray.set_title(Some(&title));
                     }
@@ -2658,6 +2870,37 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mem_pressure_returns_unknown_for_unreadable_or_invalid_values() {
+        assert_eq!(parse_mem_pressure("1"), "Normal");
+        assert_eq!(parse_mem_pressure("2"), "Uyarı");
+        assert_eq!(parse_mem_pressure("4"), "Kritik");
+        assert_eq!(parse_mem_pressure(""), "Bilinmiyor");
+        assert_eq!(parse_mem_pressure("0"), "Bilinmiyor");
+        assert_eq!(parse_mem_pressure("99"), "Bilinmiyor");
+    }
+
+    #[test]
+    fn ai_health_body_rejects_unrelated_http_services() {
+        assert!(is_valid_ai_health_body(8080, r#"{"status":"ok"}"#));
+        assert!(!is_valid_ai_health_body(8080, "<html><body>Nginx</body></html>"));
+        assert!(is_valid_ai_health_body(8000, r#"{"object":"list","data":[]}"#));
+        assert!(!is_valid_ai_health_body(8000, "Directory listing for /"));
+        assert!(is_valid_ai_health_body(8188, r#"{"system":{"os":"posix"},"devices":[]}"#));
+        assert!(!is_valid_ai_health_body(8188, "404 Not Found"));
+    }
+
+    #[test]
+    fn launchctl_disabled_parser_detects_disabled_login_item() {
+        let sample = r#"disabled services = {
+    "com.mduhanfindikci.exis" => disabled
+    "com.other.app" => enabled
+}"#;
+        assert!(is_service_disabled_in_launchctl(sample, "com.mduhanfindikci.exis"));
+        assert!(!is_service_disabled_in_launchctl(sample, "com.other.app"));
+        assert!(!is_service_disabled_in_launchctl(sample, "com.missing.app"));
+    }
 
     #[test]
     fn gpu_parser_handles_missing_sensor_without_panic() {
