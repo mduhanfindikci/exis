@@ -30,6 +30,29 @@ jobs:
           ! grep -Eio '\bstyle\s*=\s*["'"'"']' app/frontend/index.html app/frontend/app.js
           echo "OK: Strict CSP and zero inline handlers verified."
 
+      - name: Enforce absolute Command::new paths and zero unwrap/expect in production Rust
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          errors = []
+          root = Path("app/src-tauri/src")
+          for p in sorted(list(root.glob("*.rs")) + list((root / "bin").glob("*.rs"))):
+              prod = p.read_text("utf-8").split("#[cfg(test)]")[0]
+              for idx, line in enumerate(prod.splitlines(), 1):
+                  code = line.split("//", 1)[0]
+                  if 'Command::new("' in code:
+                      arg = code.split('Command::new("', 1)[1]
+                      if not arg.startswith("/"):
+                          errors.append(f"{p}:{idx}: relative Command::new -> {line.strip()}")
+                  if ".unwrap(" in code or ".expect(" in code:
+                      errors.append(f"{p}:{idx}: panic-prone unwrap/expect -> {line.strip()}")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("OK: All production Command::new paths are absolute and zero unwrap/expect found.")
+          PY
+
       - name: Run cargo-deny (advisories, bans, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

@@ -750,4 +750,36 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn production_code_has_no_unwrap_or_expect() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let files = [
+            "ai.rs",
+            "commands.rs",
+            "config.rs",
+            "gpu.rs",
+            "mac_hw.rs",
+            "main.rs",
+            "models.rs",
+            "system.rs",
+            "thermal.rs",
+            "bin/fan_helper.rs",
+        ];
+        for rel in files {
+            let content = fs::read_to_string(src_dir.join(rel))
+                .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
+            let prod = content.split("#[cfg(test)]").next().unwrap_or("");
+            for (idx, line) in prod.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                assert!(
+                    !code.contains(".unwrap(") && !code.contains(".expect("),
+                    "panic-prone unwrap/expect in {}:{}: {}",
+                    rel,
+                    idx + 1,
+                    line.trim()
+                );
+            }
+        }
+    }
 }
