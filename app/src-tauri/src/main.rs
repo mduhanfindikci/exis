@@ -809,4 +809,31 @@ mod tests {
         assert!(prod.contains("fn main()"), "scanner truncated before fn main()!");
         assert!(prod.contains("RunEvent::Exit"), "RunEvent::Exit hook missing from main.rs!");
     }
+
+    #[test]
+    fn blocking_tauri_commands_remain_async() {
+        let cmds = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
+            .expect("failed to read commands.rs");
+        for fn_name in [
+            "get_snapshot",
+            "save_config",
+            "install_fan_helper",
+            "uninstall_fan_helper",
+            "set_launch_at_login",
+            "unload_ollama",
+            "clean_memory",
+            "quit_single_app",
+            "control_ollama",
+            "get_ollama_tuning",
+            "set_ollama_tuning",
+            "copy_text",
+            "quit_app",
+        ] {
+            let needle = format!("pub(crate) async fn {fn_name}(");
+            assert!(
+                cmds.contains(&needle),
+                "blocking command `{fn_name}` must remain async to prevent macOS UI thread freezes"
+            );
+        }
+    }
 }

@@ -21,13 +21,23 @@ pub(crate) fn read_sysctl(key: &str) -> String {
 }
 
 pub(crate) fn read_os_version() -> String {
-    let ver = Command::new("/usr/bin/sw_vers")
-        .args(["-productVersion"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "macOS".into());
-    format!("macOS {}", ver)
+    static OS_VER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    OS_VER
+        .get_or_init(|| {
+            let ver = Command::new("/usr/bin/sw_vers")
+                .args(["-productVersion"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|| "macOS".into());
+            format!("macOS {}", ver)
+        })
+        .clone()
+}
+
+pub(crate) fn read_model_id() -> String {
+    static MODEL_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MODEL_ID.get_or_init(|| read_sysctl("hw.model")).clone()
 }
 
 pub(crate) fn is_system_process(raw: &str) -> bool {
@@ -123,12 +133,7 @@ pub(crate) fn is_launch_at_login() -> bool {
     if !launch_agent_path().exists() {
         return false;
     }
-    let uid = Command::new("/usr/bin/id")
-        .arg("-u")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "501".into());
+    let uid = current_uid();
     let domain = format!("gui/{uid}");
     match Command::new("/bin/launchctl")
         .args(["print-disabled", &domain])
@@ -159,9 +164,7 @@ pub(crate) fn xml_escape(raw: &str) -> String {
 
 pub(crate) fn set_launch_at_login_impl(enable: bool) {
     let plist = launch_agent_path();
-    let uid = Command::new("/usr/bin/id").arg("-u").output().ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "501".into());
+    let uid = current_uid();
     let domain = format!("gui/{}", uid);
     let _ = Command::new("/bin/launchctl").args(["bootout", &domain, &plist.to_string_lossy()]).output();
     if !enable {
@@ -241,7 +244,7 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
         .map(|c| c.brand().trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Apple Silicon".into());
-    let model_id = read_sysctl("hw.model");
+    let model_id = read_model_id();
     let os_version = read_os_version();
 
     let (mut ssd_avail, mut ssd_total) = (0u64, 0u64);
@@ -321,29 +324,51 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
         .map(|(name, mem_bytes)| ProcessEntry { name, mem_bytes, can_close: true })
         .collect();
 
-    let ports = vec![
-        probe_port("Ollama", 11434),
-        probe_port("LM Studio", 1234),
-        probe_port("llama.cpp", 8080),
-        probe_port("Apple MLX", 8000),
-        probe_port("ComfyUI", 8188),
-        probe_port("Open WebUI", 3000),
+    let targets = [
+        ("Ollama", 11434u16),
+        ("LM Studio", 1234),
+        ("llama.cpp", 8080),
+        ("Apple MLX", 8000),
+        ("ComfyUI", 8188),
+        ("Open WebUI", 3000),
     ];
+    let ports: Vec<PortStatus> = thread::scope(|s| {
+        let handles: Vec<_> = targets
+            .into_iter()
+            .map(|(name, port)| s.spawn(move || probe_port(name, port)))
+            .collect();
+        handles
+            .into_iter()
+            .zip(targets)
+            .map(|(h, (name, port))| {
+                h.join().unwrap_or(PortStatus {
+                    name: name.into(),
+                    port,
+                    open: false,
+                    latency_ms: None,
+                })
+            })
+            .collect()
+    });
+    let ollama_port_open = ports.iter().any(|p| p.port == 11434 && p.open);
+    let lm_port_open = ports.iter().any(|p| p.port == 1234 && p.open);
 
     let mut engines = Vec::new();
     let mut ollama_loaded = Vec::new();
 
-    if let Ok(loaded) = fetch_ollama_loaded() {
-        let active = !loaded.is_empty();
-        let detail = if active {
-            loaded.iter().map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size))).collect::<Vec<_>>().join(", ")
-        } else {
-            if cfg.lang.eq_ignore_ascii_case("en") { "Active · Idle".into() } else { "Aktif · Beklemede".into() }
-        };
-        ollama_loaded = loaded;
-        engines.push(ActiveEngine { name: "Ollama".into(), detail, active_workload: active });
+    if ollama_port_open {
+        if let Ok(loaded) = fetch_ollama_loaded() {
+            let active = !loaded.is_empty();
+            let detail = if active {
+                loaded.iter().map(|m| format!("{} ({})", m.name, fmt_bytes_short(m.size))).collect::<Vec<_>>().join(", ")
+            } else {
+                if cfg.lang.eq_ignore_ascii_case("en") { "Active · Idle".into() } else { "Aktif · Beklemede".into() }
+            };
+            ollama_loaded = loaded;
+            engines.push(ActiveEngine { name: "Ollama".into(), detail, active_workload: active });
+        }
     }
-    if let Some(lm_models) = fetch_lm_studio_models() {
+    if let Some(lm_models) = if lm_port_open { fetch_lm_studio_models() } else { None } {
         let active = !lm_models.is_empty();
         engines.push(ActiveEngine {
             name: "LM Studio".into(),
@@ -396,7 +421,7 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
         fan_ai_boost_active: ai_boost_active,
         engines,
         ollama_loaded,
-        installed_models: fetch_installed_models(),
+        installed_models: if ollama_port_open { fetch_installed_models() } else { Vec::new() },
         top_procs,
         cleanable_apps,
         ports,

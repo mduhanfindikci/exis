@@ -3,7 +3,7 @@ use super::*;
 // ==================== TAURI COMMANDS ====================
 
 #[tauri::command]
-pub(crate) fn get_snapshot(state: State<AppState>) -> SystemSnapshot {
+pub(crate) async fn get_snapshot(state: State<'_, AppState>) -> Result<SystemSnapshot, String> {
     let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let safe = *state.safety_override.lock().unwrap_or_else(|e| e.into_inner());
     let boost = *state.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner());
@@ -14,7 +14,9 @@ pub(crate) fn get_snapshot(state: State<AppState>) -> SystemSnapshot {
         .phase
         .as_str()
         .to_string();
-    collect_snapshot(&cfg, safe, boost, t_state)
+    tauri::async_runtime::spawn_blocking(move || collect_snapshot(&cfg, safe, boost, t_state))
+        .await
+        .map_err(|e| format!("Telemetri görevi başarısız: {e}"))
 }
 
 #[tauri::command]
@@ -23,13 +25,16 @@ pub(crate) fn get_config(state: State<AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub(crate) fn save_config(
+pub(crate) async fn save_config(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     mut new_cfg: AppConfig,
 ) -> Result<(), String> {
     sanitize_config(&mut new_cfg);
-    new_cfg.save()?;
+    let cfg_to_save = new_cfg.clone();
+    tauri::async_runtime::spawn_blocking(move || cfg_to_save.save())
+        .await
+        .map_err(|e| format!("Yapılandırma kayıt görevi başarısız: {e}"))??;
     #[cfg(target_os = "macos")]
     {
         let policy = if new_cfg.show_dock_icon {
@@ -59,7 +64,13 @@ pub(crate) fn save_config(
 }
 
 #[tauri::command]
-pub(crate) fn install_fan_helper() -> Result<bool, String> {
+pub(crate) async fn install_fan_helper() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(install_fan_helper_impl)
+        .await
+        .map_err(|e| format!("Fan yardımcı kurulum görevi başarısız: {e}"))?
+}
+
+fn install_fan_helper_impl() -> Result<bool, String> {
     if mac_hw::read_fans().is_empty() {
         return Err("Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into());
     }
@@ -121,7 +132,13 @@ pub(crate) fn install_fan_helper() -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub(crate) fn uninstall_fan_helper() -> Result<bool, String> {
+pub(crate) async fn uninstall_fan_helper() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(uninstall_fan_helper_impl)
+        .await
+        .map_err(|e| format!("Fan yardımcı kaldırma görevi başarısız: {e}"))?
+}
+
+fn uninstall_fan_helper_impl() -> Result<bool, String> {
     if is_fan_helper_ready() && !apply_fan_auto_all() {
         return Err(
             "Tüm fanların macOS Otomatik moduna döndüğü doğrulanamadı. Güvenlik için watchdog ve exis-fan-helper korunuyor."
@@ -139,37 +156,57 @@ pub(crate) fn uninstall_fan_helper() -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub(crate) fn set_launch_at_login(enable: bool) -> bool {
-    set_launch_at_login_impl(enable);
-    is_launch_at_login()
+pub(crate) async fn set_launch_at_login(enable: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        set_launch_at_login_impl(enable);
+        is_launch_at_login()
+    })
+    .await
+    .map_err(|e| format!("Oturum başlangıç ayarı başarısız: {e}"))
 }
 
 #[tauri::command]
-pub(crate) fn unload_ollama() -> usize {
-    unload_ollama_impl()
+pub(crate) async fn unload_ollama() -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(unload_ollama_impl)
+        .await
+        .map_err(|e| format!("Ollama model boşaltma başarısız: {e}"))
 }
 
 #[tauri::command]
-pub(crate) fn clean_memory(apps: Vec<String>, unload_models: bool) -> CleanResult {
-    clean_memory_impl(apps, unload_models)
+pub(crate) async fn clean_memory(
+    apps: Vec<String>,
+    unload_models: bool,
+) -> Result<CleanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || clean_memory_impl(apps, unload_models))
+        .await
+        .map_err(|e| format!("Bellek temizleme görevi başarısız: {e}"))
 }
 
 #[tauri::command]
-pub(crate) fn quit_single_app(app_name: String) {
-    if let Some(canonical) = canonical_closable_app(&app_name) {
-        quit_gui_app(canonical);
-        thread::sleep(Duration::from_millis(1200));
-    }
+pub(crate) async fn quit_single_app(app_name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(canonical) = canonical_closable_app(&app_name) {
+            quit_gui_app(canonical);
+            thread::sleep(Duration::from_millis(1200));
+        }
+    })
+    .await
+    .map_err(|e| format!("Uygulama kapatma görevi başarısız: {e}"))
 }
 
 pub(crate) fn current_uid() -> String {
-    Command::new("/usr/bin/id")
-        .arg("-u")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "501".into())
+    static UID_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    UID_CACHE
+        .get_or_init(|| {
+            Command::new("/usr/bin/id")
+                .arg("-u")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "501".into())
+        })
+        .clone()
 }
 
 pub(crate) fn find_ollama_launch_agent() -> Option<(String, PathBuf)> {
@@ -240,12 +277,18 @@ pub(crate) fn write_plist_env(plist: &Path, key: &str, val: &str) {
 }
 
 #[tauri::command]
-pub(crate) fn control_ollama(action: String) {
+pub(crate) async fn control_ollama(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || control_ollama_impl(&action))
+        .await
+        .map_err(|e| format!("Ollama kontrol görevi başarısız: {e}"))
+}
+
+fn control_ollama_impl(action: &str) {
     if let Some((label, plist)) = find_ollama_launch_agent() {
         let domain = format!("gui/{}", current_uid());
         let target = format!("{}/{}", domain, label);
         let plist_str = plist.to_string_lossy().to_string();
-        match action.as_str() {
+        match action {
             "start" => {
                 let _ = Command::new("/bin/launchctl").args(["bootstrap", &domain, &plist_str]).output();
                 let _ = Command::new("/bin/launchctl").args(["kickstart", &target]).output();
@@ -267,7 +310,7 @@ pub(crate) fn control_ollama(action: String) {
         return;
     }
 
-    match action.as_str() {
+    match action {
         "start" => {
             thread::spawn(|| {
                 let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).status();
@@ -292,7 +335,13 @@ pub(crate) fn control_ollama(action: String) {
 }
 
 #[tauri::command]
-pub(crate) fn get_ollama_tuning() -> OllamaTuning {
+pub(crate) async fn get_ollama_tuning() -> Result<OllamaTuning, String> {
+    tauri::async_runtime::spawn_blocking(get_ollama_tuning_impl)
+        .await
+        .map_err(|e| format!("Ollama ayarları okunamadı: {e}"))
+}
+
+fn get_ollama_tuning_impl() -> OllamaTuning {
     let custom_plist = find_ollama_launch_agent().map(|(_, p)| p);
     let read_var = |key: &str| -> String {
         if let Some(ref p) = custom_plist {
@@ -344,36 +393,49 @@ pub(crate) fn sanitize_ollama_tuning(tuning: &OllamaTuning) -> OllamaTuning {
 }
 
 #[tauri::command]
-pub(crate) fn set_ollama_tuning(tuning: OllamaTuning, restart_ollama: bool) -> OllamaTuning {
-    let safe = sanitize_ollama_tuning(&tuning);
-    let fa_val = if safe.flash_attention { "1" } else { "0" };
-    let pairs = [
-        ("OLLAMA_FLASH_ATTENTION", fa_val),
-        ("OLLAMA_KV_CACHE_TYPE", safe.kv_cache_type.as_str()),
-        ("OLLAMA_KEEP_ALIVE", safe.keep_alive.as_str()),
-        ("OLLAMA_MAX_LOADED_MODELS", safe.max_loaded_models.as_str()),
-        ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
-    ];
-    for (k, v) in pairs {
-        let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
-    }
-    if let Some((_, plist)) = find_ollama_launch_agent() {
+pub(crate) async fn set_ollama_tuning(
+    tuning: OllamaTuning,
+    restart_ollama: bool,
+) -> Result<OllamaTuning, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let safe = sanitize_ollama_tuning(&tuning);
+        let fa_val = if safe.flash_attention { "1" } else { "0" };
+        let pairs = [
+            ("OLLAMA_FLASH_ATTENTION", fa_val),
+            ("OLLAMA_KV_CACHE_TYPE", safe.kv_cache_type.as_str()),
+            ("OLLAMA_KEEP_ALIVE", safe.keep_alive.as_str()),
+            ("OLLAMA_MAX_LOADED_MODELS", safe.max_loaded_models.as_str()),
+            ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
+        ];
         for (k, v) in pairs {
-            write_plist_env(&plist, k, v);
+            let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
         }
-    }
-    if restart_ollama { control_ollama("restart".into()); }
-    get_ollama_tuning()
+        if let Some((_, plist)) = find_ollama_launch_agent() {
+            for (k, v) in pairs {
+                write_plist_env(&plist, k, v);
+            }
+        }
+        if restart_ollama {
+            control_ollama_impl("restart");
+        }
+        get_ollama_tuning_impl()
+    })
+    .await
+    .map_err(|e| format!("Ollama ayarları kaydedilemedi: {e}"))
 }
 
 #[tauri::command]
-pub(crate) fn copy_text(text: String) {
-    if let Ok(mut child) = Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).spawn() {
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes());
+pub(crate) async fn copy_text(text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut child) = Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
         }
-        let _ = child.wait();
-    }
+    })
+    .await
+    .map_err(|e| format!("Pano kopyalama başarısız: {e}"))
 }
 
 #[tauri::command]
@@ -391,7 +453,7 @@ pub(crate) fn hide_window(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-pub(crate) fn quit_app(app: tauri::AppHandle) {
-    apply_fan_auto_all();
+pub(crate) async fn quit_app(app: tauri::AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(apply_fan_auto_all).await;
     app.exit(0);
 }
