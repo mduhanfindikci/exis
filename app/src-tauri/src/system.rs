@@ -180,27 +180,35 @@ pub(crate) fn unload_ollama_impl() -> usize {
 }
 
 pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool, thermal_state: String) -> SystemSnapshot {
-    static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<System>> = std::sync::OnceLock::new();
-    let sys_mutex = SNAPSHOT_SYS.get_or_init(|| {
-        let mut s = System::new_all().expect("failed to initialize sysinfo::System");
-        thread::sleep(Duration::from_millis(120));
-        s.refresh_cpu_usage();
-        Mutex::new(s)
-    });
-    let mut sys = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
-    sys.refresh_all();
+    static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<Option<System>>> = std::sync::OnceLock::new();
+    let sys_mutex = SNAPSHOT_SYS.get_or_init(|| Mutex::new(None));
+    let mut sys_guard = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
+    if sys_guard.is_none() {
+        if let Ok(mut s) = System::new_all() {
+            thread::sleep(Duration::from_millis(120));
+            s.refresh_cpu_usage();
+            *sys_guard = Some(s);
+        }
+    } else if let Some(s) = sys_guard.as_mut() {
+        s.refresh_all();
+    }
     let disks = Disks::new_with_refreshed_list().ok();
 
-    let total_mem = sys.total_memory();
-    let used_mem = sys.used_memory();
-    let avail_mem = sys.available_memory();
-    let used_swap = sys.used_swap();
-    let total_swap = sys.total_swap();
-    let cpu_pct = sys.global_cpu_usage();
+    let total_mem = sys_guard.as_ref().map_or(0, System::total_memory);
+    let used_mem = sys_guard.as_ref().map_or(0, System::used_memory);
+    let avail_mem = sys_guard.as_ref().map_or(0, System::available_memory);
+    let used_swap = sys_guard.as_ref().map_or(0, System::used_swap);
+    let total_swap = sys_guard.as_ref().map_or(0, System::total_swap);
+    let cpu_pct = sys_guard.as_ref().map_or(0.0, System::global_cpu_usage);
     let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
 
     let gpu_telemetry = read_apple_gpu_telemetry();
-    let chip_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Apple Silicon".into());
+    let chip_name = sys_guard
+        .as_ref()
+        .and_then(|s| s.cpus().first())
+        .map(|c| c.brand().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Apple Silicon".into());
     let model_id = read_sysctl("hw.model");
     let os_version = read_os_version();
 
@@ -237,7 +245,7 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
     let mut jan_mem = 0u64;
     let mut comfy_mem = 0u64;
 
-    for proc_info in sys.processes().values() {
+    for proc_info in sys_guard.iter().flat_map(|s| s.processes().values()) {
         let raw_name = proc_info.name().to_string_lossy().into_owned();
         let lower = raw_name.to_lowercase();
         let mem = proc_info.memory();

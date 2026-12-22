@@ -697,13 +697,18 @@ const { invoke } = window.__TAURI__.core;
 
       const fb = document.getElementById('cleanFeedback');
       fb.textContent = t('cleanRunning');
-      const res = await invoke('clean_memory', { apps, unloadModels });
-      const parts = [];
-      if (res.closed_apps.length) parts.push(t('cleanClosedApps', { n: res.closed_apps.length, list: res.closed_apps.join(', ') }));
-      if (res.unloaded_models) parts.push(t('cleanUnloaded', { n: res.unloaded_models }));
-      if (res.reclaimed_bytes > 0) parts.push(t('cleanReclaimed', { size: fmtBytes(res.reclaimed_bytes) }));
-      fb.textContent = parts.length ? parts.join(' · ') : t('cleanNothingLeft');
-      await refreshAll();
+      try {
+        const res = await invoke('clean_memory', { apps, unloadModels });
+        const parts = [];
+        if (res.closed_apps.length) parts.push(t('cleanClosedApps', { n: res.closed_apps.length, list: res.closed_apps.join(', ') }));
+        if (res.unloaded_models) parts.push(t('cleanUnloaded', { n: res.unloaded_models }));
+        if (res.reclaimed_bytes > 0) parts.push(t('cleanReclaimed', { size: fmtBytes(res.reclaimed_bytes) }));
+        fb.textContent = parts.length ? parts.join(' · ') : t('cleanNothingLeft');
+        await refreshAll();
+      } catch (e) {
+        console.error(e);
+        fb.textContent = String(e);
+      }
       setTimeout(() => fb.textContent = '', 5000);
     }
 
@@ -725,15 +730,26 @@ const { invoke } = window.__TAURI__.core;
     }
 
     // ---- ACTIONS ----
+    let refreshInFlight = false;
     async function refreshAll() {
-      try { renderSnapshot(await invoke('get_snapshot')); } catch (e) { console.error(e); }
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      try { renderSnapshot(await invoke('get_snapshot')); }
+      catch (e) { console.error(e); }
+      finally { refreshInFlight = false; }
     }
     function restartTimer() {
       if (timer) clearInterval(timer);
       timer = setInterval(refreshAll, Math.max(2, cfg?.refresh_secs || 3) * 1000);
     }
-    async function closeOneApp(name) { await invoke('quit_single_app', { appName: name }); await refreshAll(); }
-    async function unloadOllama() { await invoke('unload_ollama'); await refreshAll(); }
+    async function closeOneApp(name) {
+      try { await invoke('quit_single_app', { appName: name }); await refreshAll(); }
+      catch (e) { console.error(e); }
+    }
+    async function unloadOllama() {
+      try { await invoke('unload_ollama'); await refreshAll(); }
+      catch (e) { console.error(e); }
+    }
 
     // ---- FAN CONTROL ----
     function updateEditorSummaries() {
@@ -923,7 +939,7 @@ const { invoke } = window.__TAURI__.core;
       applyTheme(savedTheme);
       document.getElementById('pTheme').value = savedTheme;
 
-      cfg = await invoke('get_config');
+      try { cfg = await invoke('get_config'); } catch (e) { console.error(e); return; }
       document.getElementById('pDock').checked = cfg.show_dock_icon;
       document.getElementById('pHideSys').checked = cfg.hide_system_procs;
       document.getElementById('pRefresh').value = String(cfg.refresh_secs);
@@ -955,16 +971,21 @@ const { invoke } = window.__TAURI__.core;
       restartTimer();
       refreshAll();
     }
-    async function toggleAutoStart(val) { await invoke('set_launch_at_login', { enable: val }); }
+    async function toggleAutoStart(val) {
+      try { await invoke('set_launch_at_login', { enable: val }); }
+      catch (e) { console.error(e); }
+    }
     async function loadTuning() {
-      const tCfg = await invoke('get_ollama_tuning');
-      lastTuning = tCfg;
-      document.getElementById('flashAttn').checked = tCfg.flash_attention;
-      document.getElementById('kvCache').value = tCfg.kv_cache_type;
-      document.getElementById('keepAlive').value = tCfg.keep_alive;
-      document.getElementById('maxModels').value = tCfg.max_loaded_models;
-      document.getElementById('numParallel').value = tCfg.num_parallel;
-      renderEnvVerify(tCfg);
+      try {
+        const tCfg = await invoke('get_ollama_tuning');
+        lastTuning = tCfg;
+        document.getElementById('flashAttn').checked = tCfg.flash_attention;
+        document.getElementById('kvCache').value = tCfg.kv_cache_type;
+        document.getElementById('keepAlive').value = tCfg.keep_alive;
+        document.getElementById('maxModels').value = tCfg.max_loaded_models;
+        document.getElementById('numParallel').value = tCfg.num_parallel;
+        renderEnvVerify(tCfg);
+      } catch (e) { console.error(e); }
     }
     function renderEnvVerify(tCfg) {
       document.getElementById('envVerify').textContent = [
@@ -976,29 +997,44 @@ const { invoke } = window.__TAURI__.core;
       ].join('\n');
     }
     async function saveTuning(restart) {
-      const tCfg = await invoke('set_ollama_tuning', {
-        tuning: {
-          flash_attention: document.getElementById('flashAttn').checked,
-          kv_cache_type: document.getElementById('kvCache').value,
-          keep_alive: document.getElementById('keepAlive').value,
-          max_loaded_models: document.getElementById('maxModels').value,
-          num_parallel: document.getElementById('numParallel').value
-        },
-        restartOllama: restart
-      });
-      lastTuning = tCfg;
-      renderEnvVerify(tCfg);
-      if (lastSnap) renderSnapshot(lastSnap);
-      document.getElementById('tuningMsg').textContent = restart ? t('msgSavedRestarted') : t('msgSavedOnly');
+      try {
+        const tCfg = await invoke('set_ollama_tuning', {
+          tuning: {
+            flash_attention: document.getElementById('flashAttn').checked,
+            kv_cache_type: document.getElementById('kvCache').value,
+            keep_alive: document.getElementById('keepAlive').value,
+            max_loaded_models: document.getElementById('maxModels').value,
+            num_parallel: document.getElementById('numParallel').value
+          },
+          restartOllama: restart
+        });
+        lastTuning = tCfg;
+        renderEnvVerify(tCfg);
+        if (lastSnap) renderSnapshot(lastSnap);
+        document.getElementById('tuningMsg').textContent = restart ? t('msgSavedRestarted') : t('msgSavedOnly');
+      } catch (e) {
+        console.error(e);
+        document.getElementById('tuningMsg').textContent = String(e);
+      }
       setTimeout(() => document.getElementById('tuningMsg').textContent = '', 3500);
     }
-    async function ctrlOllama(action) { await invoke('control_ollama', { action }); setTimeout(refreshAll, 1200); }
+    async function ctrlOllama(action) {
+      try { await invoke('control_ollama', { action }); } catch (e) { console.error(e); }
+      setTimeout(refreshAll, 1200);
+    }
     async function copyFullReport() {
-      await invoke('copy_text', { text: lastReport });
-      document.getElementById('copyMsg').textContent = t('msgCopiedReport');
+      try {
+        await invoke('copy_text', { text: lastReport });
+        document.getElementById('copyMsg').textContent = t('msgCopiedReport');
+      } catch (e) {
+        console.error(e);
+        document.getElementById('copyMsg').textContent = String(e);
+      }
       setTimeout(() => document.getElementById('copyMsg').textContent = '', 2500);
     }
-    async function copyCmd(cmd) { await invoke('copy_text', { text: cmd }); }
+    async function copyCmd(cmd) {
+      try { await invoke('copy_text', { text: cmd }); } catch (e) { console.error(e); }
+    }
 
     // ---- NATIVE MACOS KEYBOARD SHORTCUTS ----
     window.addEventListener('keydown', (e) => {
@@ -1006,7 +1042,7 @@ const { invoke } = window.__TAURI__.core;
       if (!e.metaKey) return;
       const tabs = ['cockpit', 'fan', 'models', 'tuning', 'debug', 'prefs'];
       if (e.key === ',') { e.preventDefault(); openTab('prefs'); }
-      else if (e.key.toLowerCase() === 'w') { e.preventDefault(); invoke('hide_window'); }
+      else if (e.key.toLowerCase() === 'w') { e.preventDefault(); invoke('hide_window').catch(console.error); }
       else if (e.key.toLowerCase() === 'r') { e.preventDefault(); refreshAll(); }
       else if (e.key >= '1' && e.key <= '6') { e.preventDefault(); openTab(tabs[Number(e.key) - 1]); }
     });
@@ -1096,7 +1132,7 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-36"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('restart'); }); }
     { const el = document.querySelector('[data-ev="ev-37"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('stop'); }); }
     { const el = document.querySelector('[data-ev="ev-38"]'); if (el) el.addEventListener('click', function(event) { refreshAll(); }); }
-    { const el = document.querySelector('[data-ev="ev-39"]'); if (el) el.addEventListener('click', function(event) { invoke('open_activity_monitor'); }); }
+    { const el = document.querySelector('[data-ev="ev-39"]'); if (el) el.addEventListener('click', function(event) { invoke('open_activity_monitor').catch(console.error); }); }
     { const el = document.querySelector('[data-ev="ev-40"]'); if (el) el.addEventListener('click', function(event) { copyFullReport(); }); }
     { const el = document.querySelector('[data-ev="ev-41"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('genel', this); }); }
     { const el = document.querySelector('[data-ev="ev-42"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('sensor', this); }); }
@@ -1114,7 +1150,7 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-54"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
     { const el = document.querySelector('[data-ev="ev-55"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
     { const el = document.querySelector('[data-ev="ev-56"]'); if (el) el.addEventListener('change', function(event) { persistPrefs(); }); }
-    { const el = document.querySelector('[data-ev="ev-57"]'); if (el) el.addEventListener('click', function(event) { invoke('hide_window'); }); }
+    { const el = document.querySelector('[data-ev="ev-57"]'); if (el) el.addEventListener('click', function(event) { invoke('hide_window').catch(console.error); }); }
     { const el = document.querySelector('[data-ev="ev-58"]'); if (el) el.addEventListener('click', function(event) { openTab('prefs'); }); }
     { const el = document.querySelector('[data-ev="ev-59"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
     { const el = document.querySelector('[data-ev="ev-60"]'); if (el) el.addEventListener('click', function(event) { confirmCleanMemory(); }); }
