@@ -3,13 +3,19 @@ use std::ffi::{c_char, c_void, CString};
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_FANS: u8 = 4;
 const HARD_MIN_RPM: u32 = 800;
 const HARD_MAX_RPM: u32 = 10_000;
 const MAX_REQUESTED_RPM: u32 = 20_000;
 const WATCHDOG_POLL_MS: u64 = 500;
+const MIN_HEARTBEAT_TIMEOUT_MS: u64 = 1_000;
+const MAX_HEARTBEAT_TIMEOUT_MS: u64 = 60_000;
+const POLLIN: i16 = 0x0001;
+const POLLERR: i16 = 0x0008;
+const POLLHUP: i16 = 0x0010;
+const POLLNVAL: i16 = 0x0020;
 
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
@@ -38,10 +44,19 @@ extern "C" {
     ) -> i32;
 }
 
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
 extern "C" {
     static mach_task_self_: u32;
     fn getppid() -> i32;
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    fn poll(fds: *mut PollFd, nfds: u32, timeout: i32) -> i32;
+    fn read(fd: i32, buf: *mut c_void, count: usize) -> isize;
 }
 
 #[repr(C)]
@@ -92,7 +107,10 @@ enum HelperCommand {
     Auto { fan_idx: u8 },
     AutoAll,
     Set { fan_idx: u8, req_rpm: u32 },
-    Watch { expected_ppid: i32 },
+    Watch {
+        expected_ppid: i32,
+        heartbeat_timeout_ms: Option<u64>,
+    },
 }
 
 fn fourcc(k: &[u8; 4]) -> u32 {
@@ -145,6 +163,22 @@ fn parse_ppid(raw: &str) -> Result<i32, String> {
     Ok(pid)
 }
 
+fn parse_heartbeat_timeout_ms(raw: &str) -> Result<u64, String> {
+    let ms: u64 = raw
+        .parse()
+        .map_err(|_| format!("Invalid heartbeat timeout (ms): '{raw}'"))?;
+    if !(MIN_HEARTBEAT_TIMEOUT_MS..=MAX_HEARTBEAT_TIMEOUT_MS).contains(&ms) {
+        return Err(format!(
+            "Heartbeat timeout {ms}ms out of range ({MIN_HEARTBEAT_TIMEOUT_MS}..={MAX_HEARTBEAT_TIMEOUT_MS})"
+        ));
+    }
+    Ok(ms)
+}
+
+fn is_heartbeat_expired(elapsed: Duration, timeout_ms: u64) -> bool {
+    elapsed >= Duration::from_millis(timeout_ms)
+}
+
 fn parse_cli_args(args: &[String]) -> Result<HelperCommand, String> {
     if args.len() < 2 {
         return Err(
@@ -178,12 +212,19 @@ fn parse_cli_args(args: &[String]) -> Result<HelperCommand, String> {
             })
         }
         "watch" => {
-            if args.len() != 3 {
-                return Err("Usage: exis-fan-helper watch <ppid>".into());
+            if args.len() == 3 {
+                Ok(HelperCommand::Watch {
+                    expected_ppid: parse_ppid(&args[2])?,
+                    heartbeat_timeout_ms: None,
+                })
+            } else if args.len() == 4 {
+                Ok(HelperCommand::Watch {
+                    expected_ppid: parse_ppid(&args[2])?,
+                    heartbeat_timeout_ms: Some(parse_heartbeat_timeout_ms(&args[3])?),
+                })
+            } else {
+                Err("Usage: exis-fan-helper watch <ppid> [heartbeat_timeout_ms]".into())
             }
-            Ok(HelperCommand::Watch {
-                expected_ppid: parse_ppid(&args[2])?,
-            })
         }
         other => Err(format!("Unknown command: '{other}'")),
     }
@@ -363,34 +404,88 @@ unsafe fn read_fan_count(conn: u32) -> Option<u8> {
     }
 }
 
-unsafe fn restore_single_fan_auto(conn: u32, fan_idx: u8) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+struct FanRestoreReport {
+    fan_count: Option<u8>,
+    failed_fans: Vec<u8>,
+}
+
+fn format_restore_report(report: &FanRestoreReport) -> Result<(), String> {
+    match report.fan_count {
+        None => Err(
+            "Unable to read FNum (fan count unknown); automatic fan restoration could not be verified."
+                .into(),
+        ),
+        Some(_) if report.failed_fans.is_empty() => Ok(()),
+        Some(count) => Err(format!(
+            "Partial fan restoration failure: automatic mode unverified for fan(s) {:?} out of {count}.",
+            report.failed_fans
+        )),
+    }
+}
+
+unsafe fn verify_fan_auto_state(conn: u32, fan_idx: u8) -> bool {
     let d = b'0' + fan_idx;
     let k_md = [b'F', d, b'M', b'd'];
-    let m = smc_write(conn, &k_md, &[0u8]);
-    let _ = smc_write(conn, b"FS! ", &[0u8, 0u8]);
-    let _ = smc_write(conn, b"Ftst", &[0u8]);
-    m
+    if smc_key_info(conn, &k_md).is_some() {
+        return matches!(
+            smc_read(conn, &k_md),
+            Some((bytes, size, _)) if size >= 1 && bytes[0] == 0
+        );
+    }
+    if smc_key_info(conn, b"FS! ").is_some() {
+        return matches!(
+            smc_read(conn, b"FS! "),
+            Some((bytes, size, _))
+                if size >= 2 && (u16::from_be_bytes([bytes[0], bytes[1]]) & (1u16 << fan_idx)) == 0
+        );
+    }
+    false
 }
 
-unsafe fn restore_all_fans_auto(conn: u32) -> bool {
-    let count = read_fan_count(conn).unwrap_or(MAX_FANS);
-    if count == 0 {
-        return true;
+unsafe fn restore_single_fan_auto(conn: u32, fan_idx: u8) -> Result<(), String> {
+    let d = b'0' + fan_idx;
+    let k_md = [b'F', d, b'M', b'd'];
+    for _ in 0..3 {
+        let _ = smc_write(conn, &k_md, &[0u8]);
+        let _ = smc_write(conn, b"FS! ", &[0u8, 0u8]);
+        if smc_key_info(conn, b"Ftst").is_some() {
+            let _ = smc_write(conn, b"Ftst", &[0u8]);
+        }
+        if verify_fan_auto_state(conn, fan_idx) {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(50));
     }
-    let mut any_ok = false;
-    for idx in 0..count {
-        let d = b'0' + idx;
-        let k_md = [b'F', d, b'M', b'd'];
-        if smc_write(conn, &k_md, &[0u8]) {
-            any_ok = true;
+    Err(format!(
+        "Failed to verify macOS Automatic restoration for fan {fan_idx} (check root privileges / SMC access)"
+    ))
+}
+
+unsafe fn restore_all_fans_auto(conn: u32) -> Result<(), String> {
+    let fan_count = read_fan_count(conn);
+    let target_count = fan_count.unwrap_or(MAX_FANS);
+    let mut failed_fans = Vec::new();
+
+    if target_count > 0 {
+        for idx in 0..target_count {
+            if restore_single_fan_auto(conn, idx).is_err() {
+                failed_fans.push(idx);
+            }
+        }
+        let _ = smc_write(conn, b"FS! ", &[0u8, 0u8]);
+        if smc_key_info(conn, b"Ftst").is_some() {
+            let _ = smc_write(conn, b"Ftst", &[0u8]);
         }
     }
-    let fs_ok = smc_write(conn, b"FS! ", &[0u8, 0u8]);
-    let _ = smc_write(conn, b"Ftst", &[0u8]);
-    any_ok || fs_ok
+
+    format_restore_report(&FanRestoreReport {
+        fan_count,
+        failed_fans,
+    })
 }
 
-fn run_watchdog(expected_ppid: i32) -> Result<(), String> {
+fn run_watchdog(expected_ppid: i32, heartbeat_timeout_ms: Option<u64>) -> Result<(), String> {
     let actual_ppid = unsafe { getppid() };
     validate_watch_ppid(expected_ppid, actual_ppid)?;
 
@@ -400,27 +495,76 @@ fn run_watchdog(expected_ppid: i32) -> Result<(), String> {
         signal(SIGTERM, handle_termination_signal);
     }
 
+    let mut last_heartbeat = Instant::now();
+
     while !TERMINATE_REQUESTED.load(Ordering::SeqCst) {
         if unsafe { getppid() } != expected_ppid {
             break;
         }
-        thread::sleep(Duration::from_millis(WATCHDOG_POLL_MS));
+
+        if let Some(timeout_ms) = heartbeat_timeout_ms {
+            let mut pfd = PollFd {
+                fd: 0,
+                events: POLLIN,
+                revents: 0,
+            };
+            let pr = unsafe { poll(&mut pfd, 1, WATCHDOG_POLL_MS as i32) };
+            if pr > 0 {
+                if (pfd.revents & POLLIN) != 0 {
+                    let mut buf = [0u8; 64];
+                    let n = unsafe { read(0, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+                    if n <= 0 {
+                        break;
+                    }
+                    last_heartbeat = Instant::now();
+                }
+                if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0 {
+                    break;
+                }
+            }
+            if is_heartbeat_expired(last_heartbeat.elapsed(), timeout_ms) {
+                break;
+            }
+        } else {
+            thread::sleep(Duration::from_millis(WATCHDOG_POLL_MS));
+        }
     }
 
-    // Parent exited/crashed (including SIGKILL) or system termination signal received.
-    // Restore all fans to macOS Automatic immediately.
+    // Parent exited/crashed (SIGKILL), thermal heartbeat stalled, or termination signal received.
+    // Restore all fans to macOS Automatic immediately with bounded retries.
     unsafe {
         if let Ok(conn) = open_smc() {
-            let _ = restore_all_fans_auto(conn);
+            let mut last_err = None;
+            for _ in 0..3 {
+                match restore_all_fans_auto(conn) {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = Some(e);
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
+            if let Some(err) = last_err {
+                eprintln!("exis-fan-helper watchdog restore failed: {err}");
+            }
             IOServiceClose(conn);
+        } else {
+            eprintln!("exis-fan-helper watchdog failed to open AppleSMC");
         }
     }
     Ok(())
 }
 
 fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
-    if let HelperCommand::Watch { expected_ppid } = cmd {
-        return run_watchdog(expected_ppid);
+    if let HelperCommand::Watch {
+        expected_ppid,
+        heartbeat_timeout_ms,
+    } = cmd
+    {
+        return run_watchdog(expected_ppid, heartbeat_timeout_ms);
     }
 
     unsafe {
@@ -432,24 +576,14 @@ fn execute_smc_command(cmd: HelperCommand) -> Result<(), String> {
                         Err(format!(
                             "Fan index {fan_idx} unavailable (detected {count} fan(s))"
                         ))
-                    } else if restore_single_fan_auto(conn, fan_idx) {
-                        Ok(())
                     } else {
-                        Err("SMC write rejected (run with root privileges)".into())
+                        restore_single_fan_auto(conn, fan_idx)
                     }
-                } else if restore_single_fan_auto(conn, fan_idx) {
-                    Ok(())
                 } else {
-                    Err("SMC write rejected (run with root privileges)".into())
+                    Err("Unable to read FNum (fan count unknown); refusing unverified fan restore".into())
                 }
             }
-            HelperCommand::AutoAll => {
-                if restore_all_fans_auto(conn) {
-                    Ok(())
-                } else {
-                    Err("SMC write rejected while restoring automatic control".into())
-                }
-            }
+            HelperCommand::AutoAll => restore_all_fans_auto(conn),
             HelperCommand::Set { fan_idx, req_rpm } => {
                 if let Some(count) = read_fan_count(conn) {
                     if count == 0 {
@@ -579,6 +713,11 @@ mod tests {
         assert!(parse_cli_args(&s(&["bin", "set", "0", "2000", "extra"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "watch", "1"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "watch", "-5"])).is_err());
+        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "0"])).is_err());
+        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "500"])).is_err());
+        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "999999"])).is_err());
+        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "abc"])).is_err());
+        assert!(parse_cli_args(&s(&["bin", "watch", "4242", "10000", "extra"])).is_err());
         assert!(parse_cli_args(&s(&["bin", "shell", "whoami"])).is_err());
     }
 
@@ -602,7 +741,15 @@ mod tests {
         assert_eq!(
             parse_cli_args(&s(&["bin", "watch", "4242"])).unwrap(),
             HelperCommand::Watch {
-                expected_ppid: 4242
+                expected_ppid: 4242,
+                heartbeat_timeout_ms: None
+            }
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["bin", "watch", "4242", "10000"])).unwrap(),
+            HelperCommand::Watch {
+                expected_ppid: 4242,
+                heartbeat_timeout_ms: Some(10_000)
             }
         );
     }
@@ -659,5 +806,36 @@ mod tests {
         let enc_fpe2 = encode_rpm_payload(2000, 2, fourcc(b"fpe2")).unwrap();
         assert_eq!(enc_fpe2, (2000u16 << 2).to_be_bytes());
         assert!(encode_rpm_payload(2000, 2, fourcc(b"ui16")).is_err());
+    }
+
+    #[test]
+    fn restore_report_rejects_unknown_count_and_partial_failures() {
+        assert!(format_restore_report(&FanRestoreReport {
+            fan_count: Some(0),
+            failed_fans: vec![],
+        })
+        .is_ok());
+        assert!(format_restore_report(&FanRestoreReport {
+            fan_count: Some(2),
+            failed_fans: vec![],
+        })
+        .is_ok());
+        assert!(format_restore_report(&FanRestoreReport {
+            fan_count: Some(4),
+            failed_fans: vec![2],
+        })
+        .is_err());
+        assert!(format_restore_report(&FanRestoreReport {
+            fan_count: None,
+            failed_fans: vec![],
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn watchdog_heartbeat_expiry_enforces_deadline() {
+        assert!(!is_heartbeat_expired(Duration::from_millis(9_999), 10_000));
+        assert!(is_heartbeat_expired(Duration::from_millis(10_000), 10_000));
+        assert!(is_heartbeat_expired(Duration::from_millis(15_000), 10_000));
     }
 }
