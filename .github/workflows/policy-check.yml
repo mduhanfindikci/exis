@@ -38,7 +38,7 @@ jobs:
           errors = []
           root = Path("app/src-tauri/src")
           for p in sorted(list(root.glob("*.rs")) + list((root / "bin").glob("*.rs"))):
-              prod = p.read_text("utf-8").split("#[cfg(test)]")[0]
+              prod = p.read_text("utf-8").replace("\r\n", "\n").split("#[cfg(test)]\nmod tests")[0]
               for idx, line in enumerate(prod.splitlines(), 1):
                   code = line.split("//", 1)[0]
                   if 'Command::new("' in code:

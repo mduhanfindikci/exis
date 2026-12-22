@@ -3,8 +3,6 @@
 mod gpu;
 mod config;
 use config::{AppConfig, sanitize_config};
-#[cfg(test)]
-use config::FanPreset;
 mod mac_hw;
 mod models;
 pub(crate) use models::*;
@@ -17,8 +15,6 @@ use system::*;
 mod commands;
 use commands::*;
 use gpu::{read_apple_gpu_telemetry};
-#[cfg(test)]
-use gpu::{parse_ioreg_gpu_output};
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -184,7 +180,7 @@ fn main() {
                             }
                         }
                         "activity" => {
-                            let _ = Command::new("open").args(["-a", "Activity Monitor"]).spawn();
+                            open_activity_monitor();
                         }
                         "quit" => {
                             apply_fan_auto_all();
@@ -342,13 +338,27 @@ fn main() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running EXIS");
+        .build(tauri::generate_context!())
+        .map_or_else(
+            |err| {
+                eprintln!("EXIS startup error: {err}");
+                std::process::exit(1);
+            },
+            |app| {
+                app.run(|_app_handle, event| {
+                    if matches!(event, tauri::RunEvent::Exit) {
+                        apply_fan_auto_all();
+                    }
+                });
+            },
+        );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::FanPreset;
+    use crate::gpu::parse_ioreg_gpu_output;
 
     #[test]
     fn mem_pressure_returns_unknown_for_unreadable_or_invalid_values() {
@@ -383,7 +393,7 @@ mod tests {
 
     #[test]
     fn gpu_parser_handles_missing_sensor_without_panic() {
-        let g = super::parse_ioreg_gpu_output("", Some(1_700_000_000));
+        let g = parse_ioreg_gpu_output("", Some(1_700_000_000));
         assert_eq!(g.model, "Apple Silicon GPU");
         assert_eq!(g.utilization_pct, None);
         assert_eq!(g.unified_mem_bytes, None);
@@ -393,7 +403,7 @@ mod tests {
     #[test]
     fn gpu_parser_missing_utilization_is_none_not_zero() {
         let raw = "\"model\" = <\"Apple M4\">\n\"PerformanceStatistics\" = {\"In use system memory\"=2147483648}";
-        let g = super::parse_ioreg_gpu_output(raw, Some(100));
+        let g = parse_ioreg_gpu_output(raw, Some(100));
         assert_eq!(g.model, "Apple M4");
         assert_eq!(g.utilization_pct, None);
         assert_eq!(g.unified_mem_bytes, Some(2_147_483_648));
@@ -408,7 +418,7 @@ mod tests {
               "PerformanceStatistics" = {"Device Utilization %"=42,"In use system memory"=1073741824,"Renderer Utilization %"=18}
             }
         "#;
-        let g = super::parse_ioreg_gpu_output(raw, Some(555));
+        let g = parse_ioreg_gpu_output(raw, Some(555));
         assert_eq!(g.model, "Apple M4 Pro");
         assert_eq!(g.utilization_pct, Some(42.0));
         assert_eq!(g.unified_mem_bytes, Some(1_073_741_824));
@@ -418,7 +428,7 @@ mod tests {
     #[test]
     fn gpu_parser_converts_vram_mb_fallback_to_bytes() {
         let raw = "\"model\" = \"Apple M2\"\n\"GPU Activity(%)\" = 63.5\n\"VRAM,totalMB\" = 4096\n";
-        let g = super::parse_ioreg_gpu_output(raw, None);
+        let g = parse_ioreg_gpu_output(raw, None);
         assert_eq!(g.model, "Apple M2");
         assert_eq!(g.utilization_pct, Some(63.5));
         assert_eq!(g.unified_mem_bytes, Some(4096 * 1024 * 1024));
@@ -427,7 +437,7 @@ mod tests {
     #[test]
     fn gpu_parser_rejects_corrupt_or_negative_values() {
         let raw = "\"PerformanceStatistics\" = {\"Device Utilization %\"=-12,\"In use system memory\"=99abc}";
-        let g = super::parse_ioreg_gpu_output(raw, Some(1));
+        let g = parse_ioreg_gpu_output(raw, Some(1));
         assert_eq!(g.utilization_pct, None);
         assert_eq!(g.unified_mem_bytes, None);
     }
@@ -435,7 +445,7 @@ mod tests {
     #[test]
     fn gpu_parser_clamps_out_of_range_utilization() {
         let raw = "\"PerformanceStatistics\" = {\"Device Utilization %\"=145}";
-        let g = super::parse_ioreg_gpu_output(raw, Some(1));
+        let g = parse_ioreg_gpu_output(raw, Some(1));
         assert_eq!(g.utilization_pct, Some(100.0));
     }
 
@@ -735,7 +745,7 @@ mod tests {
         for rel in files {
             let content = fs::read_to_string(src_dir.join(rel))
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
-            let prod = content.split("#[cfg(test)]").next().unwrap_or("");
+            let prod = content.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
             for (idx, line) in prod.lines().enumerate() {
                 if let Some(pos) = line.find("Command::new(\"") {
                     let arg = &line[pos + "Command::new(\"".len()..];
@@ -769,7 +779,7 @@ mod tests {
         for rel in files {
             let content = fs::read_to_string(src_dir.join(rel))
                 .unwrap_or_else(|e| panic!("failed to read {}: {}", rel, e));
-            let prod = content.split("#[cfg(test)]").next().unwrap_or("");
+            let prod = content.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
             for (idx, line) in prod.lines().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
                 assert!(
@@ -781,5 +791,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn xml_escape_escapes_plist_special_characters() {
+        assert_eq!(
+            xml_escape("/Applications/EXIS & <Test> \"App\"'s/exis"),
+            "/Applications/EXIS &amp; &lt;Test&gt; &quot;App&quot;&apos;s/exis"
+        );
+    }
+
+    #[test]
+    fn scanner_covers_full_production_main_rs() {
+        let main_rs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
+            .expect("failed to read main.rs");
+        let prod = main_rs.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
+        assert!(prod.contains("fn main()"), "scanner truncated before fn main()!");
+        assert!(prod.contains("RunEvent::Exit"), "RunEvent::Exit hook missing from main.rs!");
     }
 }

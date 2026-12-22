@@ -268,16 +268,24 @@ pub(crate) fn control_ollama(action: String) {
     }
 
     match action.as_str() {
-        "start" => { let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).spawn(); }
+        "start" => {
+            thread::spawn(|| {
+                let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).status();
+            });
+        }
         "stop" => {
-            let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).spawn();
-            let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).spawn();
+            thread::spawn(|| {
+                let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).status();
+                let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).status();
+            });
         }
         "restart" => {
             let _ = Command::new("/usr/bin/osascript").args(["-e", "tell application \"Ollama\" to quit"]).output();
             let _ = Command::new("/usr/bin/pkill").args(["-x", "ollama"]).output();
             thread::sleep(Duration::from_millis(1000));
-            let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).spawn();
+            thread::spawn(|| {
+                let _ = Command::new("/usr/bin/open").args(["-a", "Ollama"]).status();
+            });
         }
         _ => {}
     }
@@ -370,7 +378,9 @@ pub(crate) fn copy_text(text: String) {
 
 #[tauri::command]
 pub(crate) fn open_activity_monitor() {
-    let _ = Command::new("/usr/bin/open").args(["-a", "Activity Monitor"]).spawn();
+    thread::spawn(|| {
+        let _ = Command::new("/usr/bin/open").args(["-a", "Activity Monitor"]).status();
+    });
 }
 
 #[tauri::command]
