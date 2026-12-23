@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.5.1] - 2026-12-23
+
+### Hardened Local Fan Control (Opt-In)
+- **Re-enabled working fan speed control (`exis-fan-helper`)** without requiring a paid Apple Developer ID certificate, while tightening local installation safeguards:
+  - Explicit unchecked hardware risk acknowledgment checkbox (`TERMS.md`) required before admin elevation.
+  - Strict pre-install `codesign --verify --strict` + non-symlink validation on the bundled helper binary.
+  - Tightened helper permissions from world-executable `4755` to **`root:staff` `4750`** (removing world read/execute).
+  - Strict runtime argument allowlist (`auto-all`, `auto <0..3>`, `set <0..3> <800..=10000>`), crash-safe parent-PID/heartbeat watchdog, Soft Thermal Guard, 100°C emergency lock, and automatic return to macOS Automatic on quit or uninstall.
+  - Added cached `is_fan_helper_outdated()` startup banner prompting one-click update or removal when an older or legacy `4755` helper is detected.
+  - *(Apple Developer ID signed `SMAppService` LaunchDaemon + XPC with Team ID verification remains the planned future upgrade.)*
+
+### Ollama Safety & Legal Bundling
+- **Ollama LaunchAgent plist backup & Restore:** Automatically saves a pristine `0600` `.exis-backup` copy before modifying the user's Ollama `LaunchAgent` plist, validates backup integrity with `plutil -lint`, and adds a **"Restore / Geri Al"** button in the AI Settings tab (`restore_ollama_plist_backup`).
+- **License notices inside bundle & DMG:** `build-exis.sh` now copies `LICENSE` and `THIRD_PARTY_LICENSES.md` into `EXIS.app/Contents/Resources/` **before** inside-out code signing (so they are sealed by the signature) and into the distributed `.dmg` root.
+
 ## [2.5.0] - 2026-12-23
 
 ### Security & macOS Release Hardening (P0)

@@ -2,7 +2,7 @@ const { invoke } = window.__TAURI__.core;
     const { listen } = window.__TAURI__.event;
 
     let cfg = null;
-    let appVersion = '2.5.0';
+    let appVersion = '2.5.1';
     let lastFocusedBeforeModal = null;
     let lastSnap = null;
     let lastTuning = null;
