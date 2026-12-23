@@ -105,6 +105,17 @@ BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
 # Ensure no unauthenticated legacy setuid helper binary is bundled into EXIS.app
 rm -f "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
 
+# Copy license notices into EXIS.app BEFORE code signing so they are sealed by the signature
+for doc in LICENSE THIRD_PARTY_LICENSES.md; do
+  if [ ! -f "$ROOT_DIR/$doc" ]; then
+    echo "ERROR: Missing required license file: $ROOT_DIR/$doc" >&2
+    exit 1
+  fi
+done
+mkdir -p "$BUNDLE_APP/Contents/Resources"
+cp "$ROOT_DIR/LICENSE" "$BUNDLE_APP/Contents/Resources/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_LICENSES.md" "$BUNDLE_APP/Contents/Resources/THIRD_PARTY_LICENSES.md"
+
 echo "==> [3/6] Code signing $APP_NAME (inside-out)..."
 if [ -n "$SIGN_ID" ]; then
   echo "Using Apple Developer ID identity with Hardened Runtime & secure timestamp."
@@ -133,6 +144,8 @@ fi
 echo "==> [5/6] Packaging $DMG_NAME..."
 rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"
 cp -R "$BUNDLE_APP" "$STAGE_DIR/$APP_NAME"
+cp "$ROOT_DIR/LICENSE" "$STAGE_DIR/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_LICENSES.md" "$STAGE_DIR/THIRD_PARTY_LICENSES.md"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "EXIS v${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DIST_DIR/$DMG_NAME"
 

@@ -915,6 +915,25 @@ mod tests {
         assert!(script.contains("notarytool submit"), "missing notarytool submission");
         assert!(script.contains("stapler staple"), "missing stapler staple");
         assert!(script.contains("Entitlements.plist"), "missing explicit entitlements");
+
+        let copy_res_idx = script
+            .find("Contents/Resources/THIRD_PARTY_LICENSES.md")
+            .expect("build-exis.sh must copy THIRD_PARTY_LICENSES.md into Contents/Resources");
+        let copy_lic_idx = script
+            .find("Contents/Resources/LICENSE")
+            .expect("build-exis.sh must copy LICENSE into Contents/Resources");
+        let sign_idx = script
+            .find("sign_bundle_inside_out \"$BUNDLE_APP\"")
+            .expect("build-exis.sh must sign bundle inside-out");
+        assert!(
+            copy_lic_idx < sign_idx && copy_res_idx < sign_idx,
+            "LICENSE and THIRD_PARTY_LICENSES.md must be copied into EXIS.app BEFORE code signing"
+        );
+        assert!(
+            script.contains("\"$STAGE_DIR/LICENSE\"")
+                && script.contains("\"$STAGE_DIR/THIRD_PARTY_LICENSES.md\""),
+            "LICENSE and THIRD_PARTY_LICENSES.md must also be copied into DMG staging directory"
+        );
     }
 
     #[test]

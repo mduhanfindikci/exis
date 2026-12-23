@@ -112,7 +112,11 @@ jobs:
           lipo -archs "$EXEC_PATH" | grep -qw "arm64"
 
           test ! -e "$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
-          echo "OK: Bundle, imza, entitlements, macOS 13.0 minimum, arm64 mimari doğrulandı."
+          test -f "$APP_BUNDLE/Contents/Resources/LICENSE"
+          test -f "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_LICENSES.md"
+          test -f "$MOUNT_DIR/LICENSE"
+          test -f "$MOUNT_DIR/THIRD_PARTY_LICENSES.md"
+          echo "OK: Bundle, imza, entitlements, lisans dosyaları, macOS 13.0 minimum, arm64 mimari doğrulandı."
 
           rm -rf /tmp/EXIS-smoke.app
           cp -R "$APP_BUNDLE" /tmp/EXIS-smoke.app
