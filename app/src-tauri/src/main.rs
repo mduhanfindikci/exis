@@ -946,4 +946,17 @@ mod tests {
             "cleanUnloadModels must not be checked by default"
         );
     }
+
+    #[test]
+    fn clean_memory_only_reports_apps_verified_as_exited() {
+        let attempted = vec![
+            "Safari".to_string(),
+            "Visual Studio Code".to_string(),
+            "Slack".to_string(),
+        ];
+        let mut still_running = std::collections::HashSet::new();
+        still_running.insert("Visual Studio Code".to_string()); // e.g., user cancelled unsaved prompt
+        let closed = verified_closed_apps(&attempted, &still_running);
+        assert_eq!(closed, vec!["Safari".to_string(), "Slack".to_string()]);
+    }
 }

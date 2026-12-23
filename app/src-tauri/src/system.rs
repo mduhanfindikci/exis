@@ -161,10 +161,14 @@ pub(crate) fn is_safely_closable_app(name: &str) -> bool {
     canonical_closable_app(name).is_some()
 }
 
-pub(crate) fn quit_gui_app(app_name: &str) {
+pub(crate) fn quit_gui_app(app_name: &str) -> bool {
     let safe = app_name.replace('"', "");
     let script = format!("tell application \"{}\" to quit", safe);
-    let _ = Command::new("/usr/bin/osascript").args(["-e", &script]).output();
+    Command::new("/usr/bin/osascript")
+        .args(["-e", &script])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 pub(crate) fn fmt_bytes_short(bytes: u64) -> String {
@@ -607,6 +611,35 @@ pub(crate) fn read_launchctl_env(key: &str) -> String {
         .unwrap_or_default()
 }
 
+pub(crate) fn verified_closed_apps(
+    attempted: &[String],
+    still_running: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    attempted
+        .iter()
+        .filter(|app| !still_running.contains(app.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn running_closable_apps(sys: &mut System) -> std::collections::HashSet<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    let mut set = std::collections::HashSet::new();
+    for proc_info in sys.processes().values() {
+        let raw_name = proc_info.name().to_string_lossy();
+        let grouped = group_app_name(&raw_name);
+        if let Some(canonical) = canonical_closable_app(&grouped) {
+            set.insert(canonical.to_string());
+        }
+    }
+    set
+}
+
 pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> CleanResult {
     let mut sys = System::new().ok();
     let before_avail = sys
@@ -617,18 +650,49 @@ pub(crate) fn clean_memory_impl(apps: Vec<String>, unload_models: bool) -> Clean
         })
         .unwrap_or(0);
 
+    let running_before = sys
+        .as_mut()
+        .map(running_closable_apps)
+        .unwrap_or_default();
+
     let unloaded_models = if unload_models { unload_ollama_impl() } else { 0 };
-    let mut closed = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut attempted = Vec::new();
     for app in apps {
         if let Some(canonical) = canonical_closable_app(&app) {
-            quit_gui_app(canonical);
-            closed.push(canonical.to_string());
+            if !seen.insert(canonical) {
+                continue;
+            }
+            if !running_before.is_empty() && !running_before.contains(canonical) {
+                continue;
+            }
+            if quit_gui_app(canonical) {
+                attempted.push(canonical.to_string());
+            }
         }
     }
 
-    if !closed.is_empty() || unloaded_models > 0 {
-        thread::sleep(Duration::from_millis(1600));
-    }
+    let closed = if !attempted.is_empty() {
+        if let Some(s) = sys.as_mut() {
+            let mut still_running = running_closable_apps(s);
+            for _ in 0..10 {
+                if attempted.iter().all(|a| !still_running.contains(a.as_str())) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(250));
+                still_running = running_closable_apps(s);
+            }
+            verified_closed_apps(&attempted, &still_running)
+        } else {
+            Vec::new()
+        }
+    } else {
+        if unloaded_models > 0 {
+            thread::sleep(Duration::from_millis(1200));
+        }
+        Vec::new()
+    };
+
     let after_avail = sys
         .as_mut()
         .map(|s| {
