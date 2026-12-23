@@ -9,7 +9,7 @@ on:
 jobs:
   rust-check:
     name: Test, Clippy & Build (Apple Silicon)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
 
