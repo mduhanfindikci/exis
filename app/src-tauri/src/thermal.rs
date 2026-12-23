@@ -69,6 +69,10 @@ pub(crate) fn watchdog_slot() -> &'static Mutex<Option<std::process::Child>> {
     FAN_WATCHDOG.get_or_init(|| Mutex::new(None))
 }
 
+pub(crate) fn is_fan_helper_installed() -> bool {
+    fs::symlink_metadata(HELPER_INSTALL_PATH).is_ok()
+}
+
 pub(crate) fn is_fan_helper_ready() -> bool {
     let p = Path::new(HELPER_INSTALL_PATH);
     #[cfg(unix)]

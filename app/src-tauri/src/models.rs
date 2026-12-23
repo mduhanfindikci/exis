@@ -115,6 +115,7 @@ pub(crate) struct SystemSnapshot {
     pub(crate) sensors: Vec<TempSensor>,
     pub(crate) fans: Vec<FanInfo>,
     pub(crate) fan_helper_ready: bool,
+    pub(crate) fan_helper_installed: bool,
     pub(crate) fan_safety_override: bool,
     pub(crate) fan_thermal_state: String,
     pub(crate) fan_ai_boost_active: bool,

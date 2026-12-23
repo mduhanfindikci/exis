@@ -573,6 +573,7 @@ pub(crate) fn collect_snapshot_with_options(
         sensors,
         fans,
         fan_helper_ready: is_fan_helper_ready(),
+        fan_helper_installed: is_fan_helper_installed(),
         fan_safety_override: safety_override,
         fan_thermal_state: thermal_state,
         fan_ai_boost_active: ai_boost_active,

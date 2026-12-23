@@ -882,4 +882,22 @@ mod tests {
             "app.js should use static CSS classes instead of a document-wide MutationObserver"
         );
     }
+
+    #[test]
+    fn install_fan_helper_is_disabled_until_signed_smappservice() {
+        assert!(
+            install_fan_helper_impl().is_err(),
+            "legacy setuid fan helper installation must remain fail-closed until signed SMAppService + XPC"
+        );
+        let cmds = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
+            .expect("failed to read commands.rs");
+        for line in cmds.lines() {
+            let code = line.split("//").next().unwrap_or("");
+            assert!(
+                !code.contains("4755") && !code.contains("chmod 4"),
+                "commands.rs must not install setuid-root binaries: {}",
+                line.trim()
+            );
+        }
+    }
 }

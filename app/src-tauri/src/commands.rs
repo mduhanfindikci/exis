@@ -90,65 +90,15 @@ pub(crate) async fn install_fan_helper() -> Result<bool, String> {
         .map_err(|e| format!("Fan yardımcı kurulum görevi başarısız: {e}"))?
 }
 
-fn install_fan_helper_impl() -> Result<bool, String> {
-    if mac_hw::read_fans().is_empty() {
-        return Err("Bu Mac modelinde kontrol edilebilir donanım fanı bulunmuyor (pasif soğutma).".into());
-    }
-
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .and_then(|d| fs::canonicalize(d).ok())
-        .ok_or_else(|| "Uygulama dizini doğrulanamadı.".to_string())?;
-
-    let candidate = exe_dir.join("exis-fan-helper");
-    let meta = fs::symlink_metadata(&candidate).map_err(|_| {
-        "Paket içi exis-fan-helper dosyası bulunamadı. Önce 'cargo build --bin exis-fan-helper' çalıştırın."
-            .to_string()
-    })?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err("Güvenlik ihlali: exis-fan-helper geçerli bir normal dosya değil.".into());
-    }
-
-    let src = fs::canonicalize(&candidate)
-        .map_err(|_| "exis-fan-helper dosya yolu doğrulanamadı.".to_string())?;
-    if !src.starts_with(&exe_dir) {
-        return Err("Güvenlik ihlali: yardımcı dosya uygulama paketi dışında.".into());
-    }
-
-    let src_raw = src
-        .to_str()
-        .ok_or_else(|| "Geçersiz UTF-8 dosya yolu.".to_string())?;
-    if src_raw.chars().any(|c| c.is_control()) {
-        return Err("Güvenlik ihlali: dosya yolunda geçersiz karakter algılandı.".into());
-    }
-
-    let src_sh = src_raw.replace('\'', "'\\''");
-    let dst_dir = "/Library/Application Support/EXIS";
-    let tmp_path = format!("{}/.exis-fan-helper.tmp.$$", dst_dir);
-    let shell_cmd = format!(
-        "/bin/mkdir -p '{d}' && /usr/sbin/chown root:wheel '{d}' && /bin/chmod 755 '{d}' && /bin/rm -f '{t}' && /bin/cp '{s}' '{t}' && /usr/sbin/chown root:wheel '{t}' && /bin/chmod 4755 '{t}' && /bin/mv -f '{t}' '{h}'",
-        d = dst_dir,
-        t = tmp_path,
-        s = src_sh,
-        h = HELPER_INSTALL_PATH
-    );
-    let apple_script = format!(
-        "do shell script \"{}\" with administrator privileges",
-        shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
-    );
-
-    let out = Command::new("/usr/bin/osascript")
-        .args(["-e", &apple_script])
-        .output()
-        .map_err(|e| e.to_string())?;
-
-    if out.status.success() && is_fan_helper_ready() {
-        Ok(true)
-    } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { "Yönetici izni iptal edildi.".into() } else { err })
-    }
+pub(crate) fn install_fan_helper_impl() -> Result<bool, String> {
+    // P0 Security Hold: Legacy setuid-root (4755) helper lacks caller authentication and
+    // must not elevate an unsigned, user-writable bundle binary to root.
+    // Re-enabling fan writes requires an Apple Developer ID signed SMAppService LaunchDaemon
+    // with XPC audit_token + Team ID code-signing verification.
+    Err(
+        "Güvenlik nedeniyle eski setuid fan yardımcısı kurulumu devre dışı bırakıldı. Fan yazma kontrolü, Apple Developer ID imzalı SMAppService + XPC mimarisiyle yeniden açılacaktır. Sıcaklık ve fan izleme salt-okunur modda çalışmaya devam eder."
+            .into(),
+    )
 }
 
 #[tauri::command]

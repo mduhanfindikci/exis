@@ -75,9 +75,11 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'Kurulu Ollama modeli bulunamadı.',
         fitTooltip: 'Aktif yüklü model RAM\'i geri kazanılabilir sayılır. KV Cache çarpanı: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.',
-        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda',
-        fanReadOnlyDesc: 'Devir ayarlamak için tek seferlik yönetici izniyle yerel fan yardımcısı kurulur; sonrasında şifre sormaz.',
-        btnEnableFan: 'Etkinleştir...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)',
+        fanReadOnlyDesc: 'Eski setuid yardımcı kurulumu güvenlik gereği kapatılmıştır. Fan hızı değiştirme, Apple Developer ID imzalı SMAppService + XPC mimarisiyle yeniden etkinleştirilecektir. Canlı sensör ve RPM izleme salt-okunur çalışır.',
+        btnEnableFan: 'Developer ID Bekleniyor', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        bannerSensorFault: 'Sensör okuma hatası: Güvenlik için fanlar macOS Otomatik moduna döndürüldü.',
+        bannerHelperError: 'Fan yardımcısı hatası: Güvenlik için macOS Otomatik modu devrede.',
         fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
         fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
         fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
@@ -177,9 +179,11 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'No installed Ollama models found.',
         fitTooltip: 'Loaded model RAM is counted as reclaimable. KV Cache factor: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Safety Override Active:</strong> Chip reached 88°C threshold; emergency max cooling is engaged.',
-        fanReadOnlyTitle: 'Fan Control in Read-Only Mode',
-        fanReadOnlyDesc: 'To adjust RPM, a minimal local fan helper is installed once with administrator permission; no password needed afterward.',
-        btnEnableFan: 'Enable...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        fanReadOnlyTitle: 'Fan Control in Read-Only Mode (Security Hold)',
+        fanReadOnlyDesc: 'Legacy setuid fan helper installation is disabled for security. Hardware fan writes will return once an Apple Developer ID signed SMAppService + XPC daemon ships. Live sensor and RPM telemetry remains active.',
+        btnEnableFan: 'Requires Developer ID', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        bannerSensorFault: 'Sensor read fault: Fans restored to macOS Automatic mode for hardware safety.',
+        bannerHelperError: 'Fan helper error: Fans kept in macOS Automatic mode for safety.',
         fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
         fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
         fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
@@ -724,8 +728,10 @@ const { invoke } = window.__TAURI__.core;
       if (fanlessEl) fanlessEl.style.display = hasFans ? 'none' : 'flex';
       const helperEl = $('fanHelperBanner');
       if (helperEl) helperEl.style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
+      const enableBtn = $('btnEnableFan');
+      if (enableBtn) enableBtn.disabled = true;
       const removeEl = $('btnRemoveHelper');
-      if (removeEl) removeEl.style.display = (hasFans && s.fan_helper_ready) ? 'inline-flex' : 'none';
+      if (removeEl) removeEl.style.display = (s.fan_helper_installed || s.fan_helper_ready) ? 'inline-flex' : 'none';
 
       const sb = $('fanSafetyBanner');
       const sbText = $('fanSafetyBannerText');
@@ -914,7 +920,7 @@ const { invoke } = window.__TAURI__.core;
     }
 
     function openFanPermModal() {
-      document.getElementById('fanPermModal').classList.add('open');
+      showFanMsg(t('fanReadOnlyDesc'));
     }
 
     async function confirmEnableFanHelper() {

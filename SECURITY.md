@@ -6,20 +6,24 @@ EXIS is designed around a **Zero-Root by Default** and **Zero-Telemetry** archit
 
 | Mode | Root / `sudo` Required | Background Daemon | Network Access | Capabilities |
 | :--- | :---: | :---: | :---: | :--- |
-| **Default (Read-Only)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning |
-| **Optional Fan Control** | One-time explicit install | On-demand crash-safe watchdog only while manual RPM is active | **None** | Writes strictly allowlisted AppleSMC fan keys via `exis-fan-helper` |
+| **Default (Read-Only — Current Release)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning |
+| **Fan Write Control (Disabled — Pending Developer ID)** | Disabled | Planned: `SMAppService` LaunchDaemon + XPC | **None** | Disabled until Developer ID signed `SMAppService` daemon with XPC Team ID caller verification ships |
 
-## `exis-fan-helper` Security Architecture
+## Legacy `exis-fan-helper` Security Hold & Permanent Architecture
 
-Source code for direct audit: [`app/src-tauri/src/bin/fan_helper.rs`](app/src-tauri/src/bin/fan_helper.rs)
+Source code retained for audit/migration: [`app/src-tauri/src/bin/fan_helper.rs`](app/src-tauri/src/bin/fan_helper.rs)
 
-- **Strict AppleSMC Write Allowlist:** The helper can **only** write `F[0..3]Md`, `F[0..3]Tg`, `FS! `, and `Ftst`. Every other SMC key is rejected in code.
-- **No Shell, No Network, No File I/O:** The binary makes direct IOKit `AppleSMC` calls only and is invoked with a cleared environment (`env_clear()`).
-- **Fail-Closed Validation & Model-Specific Bounds:** Invalid arguments, unknown commands, out-of-range fan indices (`FNum`), or missing/corrupt hardware `F*Mn`/`F*Mx` limits abort immediately instead of falling back to arbitrary values. A hard `800 RPM` floor and hardware `max_rpm` ceiling are enforced.
-- **Crash-Safe Watchdog (`SIGKILL` & Shutdown Safe):** Whenever manual RPM control is engaged, EXIS spawns `exis-fan-helper watch <EXIS_PID>`. The helper validates `getppid() == <EXIS_PID>` so arbitrary PIDs cannot be targeted. If EXIS crashes unexpectedly (`SIGKILL`) or macOS sends termination signals (`SIGTERM`/`SIGINT`/`SIGHUP`), the watchdog restores all fans to **macOS Automatic** within ~500 ms and exits.
-- **Bundle-Locked Atomic Installation:** EXIS verifies that the bundled helper is a regular non-symlink file inside the app bundle, installs it atomically (`root:wheel`, `4755`) under `/Library/Application Support/EXIS/exis-fan-helper`, and verifies ownership/permissions via `symlink_metadata` before every invocation.
+- **Why Legacy `setuid root` (`4755`) Installation Is Disabled:**
+  1. A `setuid root` binary on disk can be invoked by any local process without cryptographic caller authentication.
+  2. Elevating a binary from a user-writable `.app` bundle to `root:wheel` without Developer ID signature and Team ID verification violates macOS privilege-separation standards.
+- **Preserved Removal Path:** Existing installations of `/Library/Application Support/EXIS/exis-fan-helper` can still restore all fans to macOS Automatic and be uninstalled directly via **Fan Control → Remove Helper** or the command below.
+- **Permanent Architecture (Required Before Re-Enabling Fan Writes):**
+  1. Enroll in Apple Developer Program (Developer ID Application + Notarization).
+  2. Replace the `setuid` CLI with a blessed `SMAppService` privileged LaunchDaemon exposing a private Mach `NSXPCListener`.
+  3. Validate every XPC client connection via `audit_token_t` + `SecCodeCopyGuestWithAttributes` + `SecCodeCheckValidity` enforcing exact `TeamIdentifier`, bundle identifier (`com.mduhanfindikci.exis`), and Hardened Runtime flags (`CS_HARD | CS_KILL | CS_RUNTIME`).
+  4. Keep the existing strict SMC key allowlist (`F[0..3]Md`, `F[0..3]Tg`, `FS! `, `Ftst`), hardware `F*Mn`/`F*Mx` bounds, and crash-safe watchdog restoration.
 
-### One-Command Complete Removal of `exis-fan-helper`
+### One-Command Complete Removal of Legacy `exis-fan-helper`
 
 ```bash
 sudo rm -f "/Library/Application Support/EXIS/exis-fan-helper"
