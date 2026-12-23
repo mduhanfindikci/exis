@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.5.0] - 2026-12-23
+
+### Security & macOS Release Hardening (P0)
+- **Disabled legacy `setuid root` (`4755`) fan helper installation** fail-closed in `commands.rs` and UI until an Apple Developer ID signed `SMAppService` LaunchDaemon + XPC service with Team ID verification ships; preserved the safe fan-restore and uninstall path for existing legacy installations, and stopped bundling `exis-fan-helper` inside `EXIS.app`.
+- **Rebuilt macOS signing & notarization pipeline (`build-exis.sh`, `ci.yml`, `release.yml`)**: removed deprecated `--deep` signing in favor of inside-out signing, added Apple Developer ID Application + Hardened Runtime (`--options runtime --timestamp`) + `notarytool` notarization + `stapler` stapling via environment variables / GitHub Secrets (zero credentials in repo).
+- **Tray Clean Memory confirmation:** Right-click tray "Clean Memory" now opens the confirmation dialog instead of silently quitting applications; all app and model checkboxes default to **unchecked**.
+
+### Correctness, Entitlements & Documentation (P1)
+- Added `Info.plist` (`NSAppleEventsUsageDescription`), `Entitlements.plist` (`com.apple.security.automation.apple-events`), and `LSMinimumSystemVersion = 13.0` (`hardenedRuntime: true`).
+- Verified apps actually terminated in `clean_memory_impl` (checking `osascript` exit status and polling the process table) before reporting them in `closed_apps`.
+- Switched `is_system_process()` to exact process-name matching (no longer hiding `Docker`, `Docker Desktop`, or `Birdfont`) and grouped Electron/macOS apps by `CFBundleIdentifier` instead of assuming any `"Electron"` process is VS Code.
+- Eliminated redundant 1 Hz `apply_fan_auto_all()` root invocations in steady-state Automatic mode while preserving fail-closed restoration on startup, transitions, sensor faults, and exit.
+- Fixed `README.md` Homebrew quarantine wording and added zero-root `scripts/verify-telemetry.sh` referenced by `COMPATIBILITY.md`.
+
+### Privacy, Licensing, Accessibility & Quality (P2)
+- Added KVKK-compliant `PRIVACY.md` (TR/EN), `TERMS.md` (with explicit hardware/fan risk disclosure), and `THIRD_PARTY_LICENSES.md` covering all 227 macOS `arm64` crates including the 5 MPL-2.0 crates; added `license = "MIT"` to `Cargo.toml` and enabled `cargo-deny check licenses` in CI.
+- Added macOS system locale auto-detection on first launch, dynamic app version display (`get_app_version`, fixing hardcoded `EXIS v2.0` report header), missing `bannerSensorFault`/`bannerHelperError` i18n strings, clean zero-sudo `scripts/uninstall-exis.sh`, signed updater policy, full ARIA/keyboard/reduced-motion accessibility, and clean HTML5 markup.
+
 ## [2.4.4] - 2026-12-23
 
 ### Performance & Apple Silicon Responsiveness
