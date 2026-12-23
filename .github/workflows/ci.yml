@@ -82,7 +82,7 @@ jobs:
       - name: 4. Build full Apple Silicon .app & .dmg
         run: ./build-exis.sh
 
-      - name: 5. Verify SHA-256, codesign, arm64 arch & embedded helper
+      - name: 5. Verify SHA-256, codesign, entitlements, Info.plist & arm64 arch
         run: |
           set -euo pipefail
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
@@ -100,16 +100,19 @@ jobs:
           test -d "$APP_BUNDLE"
 
           plutil -lint "$APP_BUNDLE/Contents/Info.plist"
-          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          codesign --verify --strict --verbose=2 "$APP_BUNDLE"
+
+          MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_BUNDLE/Contents/Info.plist")"
+          test "$MIN_OS" = "13.0"
+          /usr/libexec/PlistBuddy -c 'Print :NSAppleEventsUsageDescription' "$APP_BUNDLE/Contents/Info.plist" >/dev/null
+          codesign -d --entitlements :- "$APP_BUNDLE" 2>/dev/null | grep -q "com.apple.security.automation.apple-events"
 
           EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_BUNDLE/Contents/Info.plist")"
           EXEC_PATH="$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
           lipo -archs "$EXEC_PATH" | grep -qw "arm64"
 
-          HELPER_PATH="$(find "$APP_BUNDLE" -type f -name 'exis-fan-helper' | head -n 1)"
-          test -n "$HELPER_PATH"
-          lipo -archs "$HELPER_PATH" | grep -qw "arm64"
-          echo "OK: Bundle, imza, arm64 mimari ve gomulu exis-fan-helper dogrulandi."
+          test ! -e "$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
+          echo "OK: Bundle, imza, entitlements, macOS 13.0 minimum, arm64 mimari doğrulandı."
 
           rm -rf /tmp/EXIS-smoke.app
           cp -R "$APP_BUNDLE" /tmp/EXIS-smoke.app

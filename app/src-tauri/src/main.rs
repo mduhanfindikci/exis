@@ -900,4 +900,24 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn build_script_uses_hardened_runtime_notarization_and_no_deep_flag() {
+        let script = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build-exis.sh"),
+        )
+        .expect("failed to read build-exis.sh");
+        for line in script.lines() {
+            let code = line.split('#').next().unwrap_or("");
+            assert!(
+                !code.contains("--deep"),
+                "build-exis.sh must not use deprecated --deep codesign flag: {}",
+                line.trim()
+            );
+        }
+        assert!(script.contains("--options runtime"), "missing hardened runtime flag");
+        assert!(script.contains("notarytool submit"), "missing notarytool submission");
+        assert!(script.contains("stapler staple"), "missing stapler staple");
+        assert!(script.contains("Entitlements.plist"), "missing explicit entitlements");
+    }
 }

@@ -5,8 +5,10 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$ROOT_DIR/app"
 TAURI_DIR="$APP_DIR/src-tauri"
 DIST_DIR="$ROOT_DIR/dist"
-TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' app/src-tauri/tauri.conf.json)"
-CARGO_VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' app/src-tauri/Cargo.toml)"
+ENTITLEMENTS="$TAURI_DIR/Entitlements.plist"
+
+TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' "$TAURI_DIR/tauri.conf.json")"
+CARGO_VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' "$TAURI_DIR/Cargo.toml")"
 if [ -z "$TAURI_VERSION" ] || [ "$TAURI_VERSION" != "$CARGO_VERSION" ]; then
   echo "ERROR: Version mismatch (tauri.conf.json=$TAURI_VERSION, Cargo.toml=$CARGO_VERSION)" >&2
   exit 1
@@ -18,35 +20,130 @@ if [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
     exit 1
   fi
 fi
+if [ ! -f "$ENTITLEMENTS" ]; then
+  echo "ERROR: Missing entitlements file at $ENTITLEMENTS" >&2
+  exit 1
+fi
+
 VERSION="$TAURI_VERSION"
 APP_NAME="EXIS.app"
 DMG_NAME="EXIS-v${VERSION}-AppleSilicon.dmg"
+SIGN_ID="${APPLE_SIGNING_IDENTITY:-}"
+REQUIRE_NOTARY="${EXIS_REQUIRE_NOTARIZATION:-0}"
+
+notary_configured() {
+  if [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
+    return 0
+  fi
+  if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]; then
+    return 0
+  fi
+  if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER_ID:-}" ]; then
+    return 0
+  fi
+  return 1
+}
+
+submit_notary() {
+  local artifact="$1"
+  if [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
+    xcrun notarytool submit "$artifact" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+  elif [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER_ID:-}" ]; then
+    xcrun notarytool submit "$artifact" \
+      --key "$APPLE_API_KEY_PATH" \
+      --key-id "$APPLE_API_KEY_ID" \
+      --issuer "$APPLE_API_ISSUER_ID" \
+      --wait
+  else
+    xcrun notarytool submit "$artifact" \
+      --apple-id "$APPLE_ID" \
+      --team-id "$APPLE_TEAM_ID" \
+      --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+      --wait
+  fi
+}
+
+# Sign inside-out without deprecated --deep flag
+sign_bundle_inside_out() {
+  local app_bundle="$1"
+  local identity="$2"
+  local sign_args=(--force)
+  if [ "$identity" != "-" ]; then
+    sign_args+=(--options runtime --timestamp)
+  fi
+
+  # 1. Sign any nested Mach-O libraries/frameworks/helpers first (innermost to outermost)
+  while IFS= read -r -d '' nested; do
+    if file "$nested" | grep -q "Mach-O"; then
+      codesign "${sign_args[@]}" --sign "$identity" "$nested"
+    fi
+  done < <(find "$app_bundle/Contents" -mindepth 2 -type f ! -path "$app_bundle/Contents/MacOS/exis" -print0)
+
+  # 2. Sign main executable with explicit entitlements
+  codesign "${sign_args[@]}" --entitlements "$ENTITLEMENTS" --sign "$identity" "$app_bundle/Contents/MacOS/exis"
+
+  # 3. Sign outer .app bundle with explicit entitlements (never --deep)
+  codesign "${sign_args[@]}" --entitlements "$ENTITLEMENTS" --sign "$identity" "$app_bundle"
+  codesign --verify --strict --verbose=2 "$app_bundle"
+}
+
+if [ "$REQUIRE_NOTARY" = "1" ]; then
+  if [ -z "$SIGN_ID" ] || ! notary_configured; then
+    echo "ERROR: EXIS_REQUIRE_NOTARIZATION=1 requires APPLE_SIGNING_IDENTITY and notarytool credentials." >&2
+    exit 1
+  fi
+fi
 
 echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
 (cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
 
-echo "==> [2/6] Building release fan helper (exis-fan-helper)..."
-(cd "$TAURI_DIR" && cargo build --locked --release --bin exis-fan-helper)
-
-echo "==> [3/6] Building EXIS.app release bundle..."
+echo "==> [2/6] Building EXIS.app release bundle (without legacy setuid helper)..."
 (cd "$APP_DIR" && cargo tauri build --bundles app)
 
 BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
-HELPER_BIN="$TAURI_DIR/target/release/exis-fan-helper"
+# Ensure no unauthenticated legacy setuid helper binary is bundled into EXIS.app
+rm -f "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
 
-echo "==> [4/6] Embedding exis-fan-helper inside $APP_NAME & re-signing..."
-cp "$HELPER_BIN" "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
-chmod 755 "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
-codesign --force --deep --sign - "$BUNDLE_APP"
-codesign --verify --deep --strict "$BUNDLE_APP"
+echo "==> [3/6] Code signing $APP_NAME (inside-out)..."
+if [ -n "$SIGN_ID" ]; then
+  echo "Using Apple Developer ID identity with Hardened Runtime & secure timestamp."
+  sign_bundle_inside_out "$BUNDLE_APP" "$SIGN_ID"
+else
+  echo "WARNING: APPLE_SIGNING_IDENTITY not set; producing local/CI ad-hoc signed build (not notarized)." >&2
+  sign_bundle_inside_out "$BUNDLE_APP" "-"
+fi
+
+STAGE_DIR="$(mktemp -d)"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+
+echo "==> [4/6] Notarizing & stapling $APP_NAME (when Developer ID + notary credentials are configured)..."
+if [ -n "$SIGN_ID" ] && notary_configured; then
+  NOTARY_ZIP="$STAGE_DIR/EXIS-app-notary.zip"
+  ditto -c -k --keepParent "$BUNDLE_APP" "$NOTARY_ZIP"
+  submit_notary "$NOTARY_ZIP"
+  xcrun stapler staple "$BUNDLE_APP"
+  xcrun stapler validate "$BUNDLE_APP"
+  spctl --assess --type execute --verbose=4 "$BUNDLE_APP"
+  rm -f "$NOTARY_ZIP"
+else
+  echo "Skipping app notarization/stapling (configure APPLE_SIGNING_IDENTITY + notarytool env vars to enable)."
+fi
 
 echo "==> [5/6] Packaging $DMG_NAME..."
 rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"
-STAGE_DIR="$(mktemp -d)"
-trap 'rm -rf "$STAGE_DIR"' EXIT
 cp -R "$BUNDLE_APP" "$STAGE_DIR/$APP_NAME"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "EXIS v${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DIST_DIR/$DMG_NAME"
+
+if [ -n "$SIGN_ID" ]; then
+  codesign --force --timestamp --sign "$SIGN_ID" "$DIST_DIR/$DMG_NAME"
+  codesign --verify --strict --verbose=2 "$DIST_DIR/$DMG_NAME"
+  if notary_configured; then
+    submit_notary "$DIST_DIR/$DMG_NAME"
+    xcrun stapler staple "$DIST_DIR/$DMG_NAME"
+    xcrun stapler validate "$DIST_DIR/$DMG_NAME"
+  fi
+fi
 
 touch "$TAURI_DIR/target/.metadata_never_index"
 rm -rf "$BUNDLE_APP"
