@@ -1,7 +1,19 @@
 # Changelog
 
+## [2.4.4] - 2026-12-23
 
+### Performance & Apple Silicon Responsiveness
+- Eliminated the ~5.2s macOS IORegistry GPU tree walk triggered on every snapshot by disabling unused `sysinfo` default features (`gpu`, `component`, `network`, `user`) and switching `collect_snapshot()` to targeted memory/CPU/process refresh (`~5,299 ms` → `~4.3 ms` warm, `>1,200×` faster).
+- Released the `SNAPSHOT_SYS` mutex immediately after reading process/memory telemetry (~3 ms), eliminating multi-second queuing under concurrent snapshot callers (`10.9 s` → `10.6 ms`).
+- Replaced repeated `/usr/sbin/sysctl` process spawns with native macOS `sysctlbyname` FFI and cached static/slow-changing telemetry (`iogpu.wired_limit_mb`, root disk space, installed Ollama models, and login-item status) with explicit cache invalidation on manual refresh (`⌘R` / Refresh / Scan).
+- Optimized `mac_hw::read_temp_sensors()` (`99.8 ms` → `19.7 ms`): cached SMC key metadata to halve Mach IPC calls, filtered out unused `T*` keys, made `IOHIDEventSystem` fallback conditional/cached, and shared the 1s thermal thread's fresh hardware readings with tray and UI snapshot callers to eliminate 3× SMC/IOKit contention.
+- Moved `safety_override`, `ai_boost_active`, and `thermal_phase` reads to lock-free atomics, parallelized tray AI service probes, skipped redundant `tray.set_title()` updates, and moved tray Quit fan restoration off the AppKit main thread.
+- Scoped frontend `renderSnapshot()` DOM updates to the active tab, patched the 34-row sensor table and RAM SVG chart in place, and replaced the global `document.body` `MutationObserver` + `data-dyn-style` with static CSP-safe CSS classes (`WKWebView` render+layout `2.20 ms` → `0.68 ms`).
 
+## [2.4.3] - 2026-12-23
+
+### UI Responsiveness
+- Offloaded blocking Tauri commands to async `spawn_blocking`, parallelized local AI port probes, paused UI polling while hidden, and cached static `sw_vers`/`hw.model`/UID lookups (#18).
 
 ## [2.4.2] - 2026-12-23
 
