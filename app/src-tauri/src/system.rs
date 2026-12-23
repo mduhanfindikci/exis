@@ -328,15 +328,6 @@ fn read_root_disk_space(force: bool) -> (u64, u64) {
     (ssd_avail, ssd_total)
 }
 
-pub(crate) fn collect_snapshot(
-    cfg: &AppConfig,
-    safety_override: bool,
-    ai_boost_active: bool,
-    thermal_state: String,
-) -> SystemSnapshot {
-    collect_snapshot_with_options(cfg, safety_override, ai_boost_active, thermal_state, false)
-}
-
 pub(crate) fn collect_snapshot_with_options(
     cfg: &AppConfig,
     safety_override: bool,

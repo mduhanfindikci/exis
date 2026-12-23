@@ -171,16 +171,11 @@ fn main() {
                         "fan_ai" => set_preset("ai_cool"),
                         "fan_max" => set_preset("max"),
                         "clean" => {
-                            let handle = app.clone();
-                            thread::spawn(move || {
-                                let cfg = handle.state::<AppState>().config.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                                let snap = collect_snapshot(&cfg, false, false, "normal".into());
-                                let names: Vec<String> = snap.cleanable_apps.into_iter().map(|a| a.name).collect();
-                                let _ = clean_memory_impl(names, true);
-                                if let Some(win) = handle.get_webview_window("main") {
-                                    let _ = win.emit("force-refresh", ());
-                                }
-                            });
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                                let _ = win.emit("open-clean-modal", ());
+                            }
                         }
                         "unload" => {
                             thread::spawn(|| { let _ = unload_ollama_impl(); });
@@ -919,5 +914,36 @@ mod tests {
         assert!(script.contains("notarytool submit"), "missing notarytool submission");
         assert!(script.contains("stapler staple"), "missing stapler staple");
         assert!(script.contains("Entitlements.plist"), "missing explicit entitlements");
+    }
+
+    #[test]
+    fn tray_clean_opens_confirmation_modal_with_unchecked_defaults() {
+        let main_rs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
+            .expect("failed to read main.rs");
+        let prod = main_rs.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
+        assert!(
+            prod.contains("\"open-clean-modal\""),
+            "tray clean action must emit open-clean-modal for explicit user confirmation"
+        );
+        assert!(
+            !prod.contains("clean_memory_impl("),
+            "tray menu must never call clean_memory_impl without user confirmation"
+        );
+        let app_js = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/app.js"),
+        )
+        .expect("failed to read app.js");
+        assert!(
+            !app_js.contains("class=\"clean-app-chk\" value=\"${esc(a.name)}\" checked"),
+            "clean memory modal must not pre-select any application by default"
+        );
+        let index_html = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/index.html"),
+        )
+        .expect("failed to read index.html");
+        assert!(
+            !index_html.contains("id=\"cleanUnloadModels\" checked"),
+            "cleanUnloadModels must not be checked by default"
+        );
     }
 }

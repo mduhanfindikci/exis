@@ -886,13 +886,13 @@ const { invoke } = window.__TAURI__.core;
         box.innerHTML = lastSnap.cleanable_apps.map(a => `
           <label class="u-s51 row">
             <span class="u-s50">
-              <input type="checkbox" class="clean-app-chk" value="${esc(a.name)}" checked />
+              <input type="checkbox" class="clean-app-chk" value="${esc(a.name)}" />
               <strong>${esc(a.name)}</strong>
             </span>
             <span class="muted">${fmtBytes(a.mem_bytes)}</span>
           </label>`).join('');
       }
-      document.getElementById('cleanUnloadModels').checked = lastSnap.ollama_loaded.length > 0;
+      document.getElementById('cleanUnloadModels').checked = false;
       document.getElementById('cleanModal').classList.add('open');
     }
 
@@ -1261,6 +1261,7 @@ const { invoke } = window.__TAURI__.core;
     });
 
     listen('open-tab', (e) => openTab(e.payload));
+    listen('open-clean-modal', async () => { openTab('cockpit'); await refreshAll(true); openCleanModal(); });
     listen('force-refresh', async () => { await loadPrefs(); await refreshAll(true); });
 
     (async () => {
