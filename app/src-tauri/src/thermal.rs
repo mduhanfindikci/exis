@@ -49,6 +49,7 @@ impl ThermalPhase {
 pub(crate) struct ThermalGuardState {
     pub(crate) phase: ThermalPhase,
     pub(crate) current_rpm: u32,
+    pub(crate) applied_auto_verified: bool,
 }
 
 impl Default for ThermalGuardState {
@@ -56,8 +57,13 @@ impl Default for ThermalGuardState {
         Self {
             phase: ThermalPhase::Normal,
             current_rpm: 0,
+            applied_auto_verified: false,
         }
     }
+}
+
+pub(crate) fn should_run_auto_all(guard_state: &ThermalGuardState, safety_active: bool) -> bool {
+    !guard_state.applied_auto_verified || safety_active
 }
 
 // ==================== FAN HELPER EXECUTION ====================
@@ -583,19 +589,25 @@ pub(crate) fn apply_fan_preset_tick(
     if fans.is_empty() || !is_fan_helper_ready() {
         guard_state.phase = ThermalPhase::Normal;
         guard_state.current_rpm = 0;
+        guard_state.applied_auto_verified = false;
         return (false, false);
     }
 
     let plan = plan_fan_tick(cfg, sensors, fans, has_active_ai, high_stress, guard_state);
     match plan.action {
         FanAction::AutoAll => {
-            if !apply_fan_auto_all() {
-                guard_state.phase = ThermalPhase::HelperError;
-                guard_state.current_rpm = 0;
-                return (true, false);
+            if should_run_auto_all(guard_state, plan.safety_active) {
+                if !apply_fan_auto_all() {
+                    guard_state.applied_auto_verified = false;
+                    guard_state.phase = ThermalPhase::HelperError;
+                    guard_state.current_rpm = 0;
+                    return (true, false);
+                }
+                guard_state.applied_auto_verified = !plan.safety_active;
             }
         }
         FanAction::SetFans(targets) => {
+            guard_state.applied_auto_verified = false;
             let mut all_ok = true;
             for (i, rpm) in targets {
                 if !run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]) {
@@ -604,6 +616,7 @@ pub(crate) fn apply_fan_preset_tick(
             }
             if !all_ok {
                 let _ = apply_fan_auto_all();
+                guard_state.applied_auto_verified = false;
                 guard_state.phase = ThermalPhase::HelperError;
                 guard_state.current_rpm = 0;
                 return (true, false);

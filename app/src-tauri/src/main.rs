@@ -1004,4 +1004,19 @@ mod tests {
             Some("com.microsoft.VSCode")
         );
     }
+
+    #[test]
+    fn auto_all_runs_only_on_state_transition_or_safety_recovery() {
+        let mut st = ThermalGuardState::default();
+        // Startup: must verify macOS Automatic once
+        assert!(should_run_auto_all(&st, false));
+        // Steady-state verified Auto: skip redundant 1Hz root helper spawns
+        st.applied_auto_verified = true;
+        assert!(!should_run_auto_all(&st, false));
+        // Safety recovery (e.g. sensor fault) ALWAYS re-verifies fail-closed Auto
+        assert!(should_run_auto_all(&st, true));
+        // Returning from manual SetFans clears verified flag -> must run AutoAll
+        st.applied_auto_verified = false;
+        assert!(should_run_auto_all(&st, false));
+    }
 }
