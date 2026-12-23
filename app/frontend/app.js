@@ -82,6 +82,8 @@ const { invoke } = window.__TAURI__.core;
         btnEnableFan: 'Developer ID Bekleniyor', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
         bannerSensorFault: 'Sensör okuma hatası: Güvenlik için fanlar macOS Otomatik moduna döndürüldü.',
         bannerHelperError: 'Fan yardımcısı hatası: Güvenlik için macOS Otomatik modu devrede.',
+        legacyHelperWarnTitle: 'Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Kurulu',
+        legacyHelperWarnDesc: 'Sisteminizde eski 4755 setuid fan yardımcısı algılandı. EXIS güvenlik için bu yardımcıyı set/watch amacıyla asla çalıştırmaz. Fanları macOS Otomatik moduna döndürüp yardımcıyı güvenle kaldırın.',
         fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
         fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
         fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
@@ -187,6 +189,8 @@ const { invoke } = window.__TAURI__.core;
         btnEnableFan: 'Requires Developer ID', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
         bannerSensorFault: 'Sensor read fault: Fans restored to macOS Automatic mode for hardware safety.',
         bannerHelperError: 'Fan helper error: Fans kept in macOS Automatic mode for safety.',
+        legacyHelperWarnTitle: 'Security Warning: Legacy Setuid Fan Helper Installed',
+        legacyHelperWarnDesc: 'A legacy setuid-root fan helper was detected on this Mac. For security, EXIS never executes it for set or watch commands. Remove it safely (fans will be restored to macOS Automatic first).',
         fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
         fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
         fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
@@ -888,6 +892,11 @@ const { invoke } = window.__TAURI__.core;
       const memGb = Math.round(s.total_mem / (1024 ** 3));
       setText('chipPill', `${s.chip_name} · ${memGb} GB`);
 
+      const legacyBanner = $('legacyHelperStartupBanner');
+      if (legacyBanner) {
+        legacyBanner.style.display = (s.fan_helper_installed || s.fan_helper_ready) ? 'flex' : 'none';
+      }
+
       ramHistory.push(s.ram_pct);
       if (ramHistory.length > 35) ramHistory.shift();
 
@@ -1017,7 +1026,7 @@ const { invoke } = window.__TAURI__.core;
       } catch (err) {
         showFanMsg(String(err || 'Helper error'));
       }
-      await refreshAll();
+      await refreshAll(true);
     }
     async function persistConfig(nextCfg) {
       try {
@@ -1380,6 +1389,7 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-63"]'); if (el) el.addEventListener('keydown', function(event) { if(event.key==='Enter')confirmSavePreset(); }); }
     { const el = document.querySelector('[data-ev="ev-64"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
     { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
+    { const el = document.querySelector('[data-ev="ev-66"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
   }
 
   if (document.readyState === 'loading') {

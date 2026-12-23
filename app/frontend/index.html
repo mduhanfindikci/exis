@@ -32,6 +32,14 @@
 
   <!-- MAIN CONTENT -->
   <div class="content">
+    <div id="legacyHelperStartupBanner" class="banner warn u-s13" role="alert">
+      <div>
+        <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Kurulu</strong>
+        <div class="muted" data-i18n="legacyHelperWarnDesc">Sisteminizde eski 4755 setuid fan yardımcısı algılandı. EXIS güvenlik için bu yardımcıyı set/watch amacıyla asla çalıştırmaz. Fanları macOS Otomatik moduna döndürüp yardımcıyı güvenle kaldırın.</div>
+      </div>
+      <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Yardımcıyı Kaldır</button>
+    </div>
+
     <!-- 1. KOKPİT -->
     <div id="pane-cockpit" class="pane active" role="tabpanel" aria-labelledby="tCockpit">
       <div class="split">

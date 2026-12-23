@@ -1036,4 +1036,44 @@ mod tests {
             Some("en")
         );
     }
+
+    #[test]
+    fn legacy_setuid_helper_blocks_set_and_watch_but_preserves_auto_restore() {
+        // Explicit allowlist: only auto-all and auto <0..3> are permitted
+        assert!(is_legacy_helper_arg_allowed(&["auto-all"]));
+        assert!(is_legacy_helper_arg_allowed(&["auto", "0"]));
+        assert!(is_legacy_helper_arg_allowed(&["auto", "3"]));
+        assert!(!is_legacy_helper_arg_allowed(&["auto", "4"]));
+        assert!(!is_legacy_helper_arg_allowed(&["set", "0", "2000"]));
+        assert!(!is_legacy_helper_arg_allowed(&["watch", "1234", "10000"]));
+        assert!(!is_legacy_helper_arg_allowed(&[]));
+
+        // Runtime gate refuses set/watch fail-closed even if helper exists on disk
+        assert!(!run_fan_helper(&["set", "0", "2000"]));
+        assert!(!run_fan_helper(&["watch", "1234", "10000"]));
+
+        // Production thermal.rs must never spawn "set" or "watch" on legacy helper
+        let thermal_rs = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/thermal.rs"),
+        )
+        .expect("failed to read thermal.rs");
+        for line in thermal_rs.lines() {
+            let code = line.split("//").next().unwrap_or("");
+            assert!(
+                !code.contains("\"set\"") && !code.contains("\"watch\""),
+                "thermal.rs must not invoke legacy setuid helper with set/watch: {}",
+                line.trim()
+            );
+        }
+
+        // Uninstall path must preserve restoring fans to macOS Automatic first
+        let cmds_rs = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"),
+        )
+        .expect("failed to read commands.rs");
+        assert!(
+            cmds_rs.contains("is_fan_helper_ready() && !apply_fan_auto_all()"),
+            "uninstall_fan_helper_impl must restore fans to Automatic before removal"
+        );
+    }
 }
