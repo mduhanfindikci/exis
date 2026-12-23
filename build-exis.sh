@@ -98,7 +98,8 @@ echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
 (cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
 
 echo "==> [2/6] Building EXIS.app release bundle (without legacy setuid helper)..."
-(cd "$APP_DIR" && cargo tauri build --bundles app)
+# Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
+(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app)
 
 BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
 # Ensure no unauthenticated legacy setuid helper binary is bundled into EXIS.app
