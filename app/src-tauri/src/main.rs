@@ -959,4 +959,20 @@ mod tests {
         let closed = verified_closed_apps(&attempted, &still_running);
         assert_eq!(closed, vec!["Safari".to_string(), "Slack".to_string()]);
     }
+
+    #[test]
+    fn system_process_uses_exact_match_without_hiding_user_apps() {
+        assert!(is_system_process("Dock"));
+        assert!(is_system_process("bird"));
+        assert!(is_system_process("Finder"));
+        assert!(is_system_process("WindowServer"));
+        assert!(is_system_process("com.apple.WebKit.WebContent"));
+        assert!(is_system_process("mdworker_shared"));
+        assert!(!is_system_process("Docker"));
+        assert!(!is_system_process("Docker Desktop"));
+        assert!(!is_system_process("Birdfont"));
+        assert!(!is_system_process("dockutil"));
+        assert!(!is_system_process("mds-client"));
+        assert!(!is_system_process("Google Chrome"));
+    }
 }

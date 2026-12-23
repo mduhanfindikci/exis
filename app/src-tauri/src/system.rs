@@ -100,24 +100,24 @@ pub(crate) fn read_model_id() -> String {
 }
 
 pub(crate) fn is_system_process(raw: &str) -> bool {
-    let l = raw.to_lowercase();
+    let l = raw.to_ascii_lowercase();
     if l.starts_with("com.apple.") {
         return true;
     }
-    const SYS: &[&str] = &[
-        "mtlcompilerservice", "applespell", "mdworker", "mds", "windowserver",
-        "spotlight", "kernel_task", "launchd", "loginwindow", "coreaudiod",
-        "bluetoothd", "cloudd", "nsurlsessiond", "cfprefsd", "trustd",
-        "distnoted", "logd", "runningboardd", "coreservicesd", "iconservices",
-        "bird", "photolibraryd", "mediaanalysisd", "assistantd", "siri",
-        "controlcenter", "dock", "systemuiserver", "usernoted", "fileproviderd",
-        "rapportd", "sharingd", "locationd", "apfsd", "fseventsd", "timed",
-        "notifyd", "powerd", "thermald", "universalcontrol", "biomed",
-        "wallpaper", "corespotlightd", "screencaptureui", "intelligenceplatformd",
-        "triald", "contextstored", "routined", "suggestd", "knowledge-agent",
-        "exis", "localai-guard", "gemini", "finder",
+    const SYS_EXACT: &[&str] = &[
+        "mtlcompilerservice", "applespell", "mdworker", "mdworker_shared", "mds", "mds_stores",
+        "mdsync", "windowserver", "spotlight", "kernel_task", "launchd", "loginwindow",
+        "coreaudiod", "bluetoothd", "cloudd", "nsurlsessiond", "cfprefsd", "trustd",
+        "distnoted", "logd", "runningboardd", "coreservicesd", "iconservicesagent",
+        "iconservicesd", "bird", "photolibraryd", "mediaanalysisd", "assistantd", "siri",
+        "sirittsd", "siriactionsd", "controlcenter", "dock", "systemuiserver", "usernoted",
+        "fileproviderd", "rapportd", "sharingd", "locationd", "apfsd", "fseventsd", "timed",
+        "notifyd", "powerd", "thermald", "universalcontrol", "biomed", "wallpaperagent",
+        "wallpaperimageextension", "wallpapervideoextension", "corespotlightd", "screencaptureui",
+        "intelligenceplatformd", "triald", "contextstored", "routined", "suggestd",
+        "knowledge-agent", "exis", "localai-guard", "finder",
     ];
-    SYS.iter().any(|p| l.starts_with(p))
+    SYS_EXACT.contains(&l.as_str())
 }
 
 pub(crate) fn group_app_name(raw: &str) -> String {
