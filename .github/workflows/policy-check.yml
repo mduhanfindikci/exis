@@ -53,8 +53,8 @@ jobs:
           print("OK: All production Command::new paths are absolute and zero unwrap/expect found.")
           PY
 
-      - name: Run cargo-deny (advisories, bans, sources)
+      - name: Run cargo-deny (advisories, bans, licenses, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: app/src-tauri/Cargo.toml
-          command: check advisories bans sources
+          command: check advisories bans licenses sources
