@@ -61,6 +61,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_config,
+            get_app_version,
             save_config,
             install_fan_helper,
             uninstall_fan_helper,
@@ -1018,5 +1019,21 @@ mod tests {
         // Returning from manual SetFans clears verified flag -> must run AutoAll
         st.applied_auto_verified = false;
         assert!(should_run_auto_all(&st, false));
+    }
+
+    #[test]
+    fn system_locale_detection_handles_tr_en_and_macos_apple_languages() {
+        assert_eq!(config::detect_system_lang_from_str("tr_TR.UTF-8"), Some("tr"));
+        assert_eq!(config::detect_system_lang_from_str("en_US.UTF-8"), Some("en"));
+        assert_eq!(config::detect_system_lang_from_str("de_DE.UTF-8"), Some("en"));
+        assert_eq!(config::detect_system_lang_from_str("C"), None);
+        assert_eq!(
+            config::detect_system_lang_from_str("(\n    \"tr-TR\",\n    \"en-US\"\n)"),
+            Some("tr")
+        );
+        assert_eq!(
+            config::detect_system_lang_from_str("(\n    \"en-US\",\n    \"tr-TR\"\n)"),
+            Some("en")
+        );
     }
 }

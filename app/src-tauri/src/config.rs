@@ -110,6 +110,50 @@ impl Default for AppConfig {
     }
 }
 
+pub(crate) fn detect_system_lang_from_str(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("c") || trimmed.eq_ignore_ascii_case("posix") {
+        return None;
+    }
+    let first_token = trimmed
+        .lines()
+        .map(|l| l.trim().trim_matches(|c| matches!(c, '(' | ')' | ',' | '"' | '\'')))
+        .find(|l| !l.is_empty())?;
+    let lower = first_token.to_ascii_lowercase();
+    if lower == "tr" || lower.starts_with("tr_") || lower.starts_with("tr-") {
+        Some("tr")
+    } else if lower == "c" || lower == "posix" {
+        None
+    } else {
+        Some("en")
+    }
+}
+
+pub(crate) fn detect_system_lang() -> String {
+    for key in ["LC_ALL", "LANG"] {
+        if let Ok(val) = std::env::var(key) {
+            if let Some(lang) = detect_system_lang_from_str(&val) {
+                return lang.into();
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = Command::new("/usr/bin/defaults")
+            .args(["read", "-g", "AppleLanguages"])
+            .output()
+        {
+            if out.status.success() {
+                let raw = String::from_utf8_lossy(&out.stdout);
+                if let Some(lang) = detect_system_lang_from_str(&raw) {
+                    return lang.into();
+                }
+            }
+        }
+    }
+    "en".into()
+}
+
 impl AppConfig {
     pub(crate) fn path() -> PathBuf {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
@@ -130,10 +174,13 @@ impl AppConfig {
     pub(crate) fn load() -> Self {
         let raw = fs::read_to_string(Self::path())
             .or_else(|_| fs::read_to_string(Self::legacy_path()));
-        let mut cfg = raw
-            .ok()
-            .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
-            .unwrap_or_default();
+        let mut cfg = match raw.ok().and_then(|s| serde_json::from_str::<AppConfig>(&s).ok()) {
+            Some(parsed) => parsed,
+            None => AppConfig {
+                lang: detect_system_lang(),
+                ..AppConfig::default()
+            },
+        };
         sanitize_config(&mut cfg);
         cfg
     }

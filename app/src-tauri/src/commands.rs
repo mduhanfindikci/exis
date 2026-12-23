@@ -26,6 +26,11 @@ pub(crate) fn get_config(state: State<AppState>) -> AppConfig {
     state.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+#[tauri::command]
+pub(crate) fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 fn fan_config_changed(prev: &AppConfig, next: &AppConfig) -> bool {
     prev.active_preset_id != next.active_preset_id
         || prev.auto_switch_mode != next.auto_switch_mode

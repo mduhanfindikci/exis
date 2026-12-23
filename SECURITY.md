@@ -36,6 +36,14 @@ sudo rmdir "/Library/Application Support/EXIS" 2>/dev/null || true
 - **Zero Telemetry:** EXIS makes zero external internet requests. Local AI discovery probes only `127.0.0.1`.
 - **Automated Security Gates:** Every commit and pull request runs `cargo test` (including dedicated `exis-fan-helper` security tests), `cargo clippy --all-targets -- -D warnings`, `cargo audit` (RustSec CVE scan), and GitHub CodeQL static analysis.
 
+## Signed Updater Policy
+
+EXIS intentionally does **not** ship an unsigned auto-updater. Automatic updates will only be enabled once:
+1. Release artifacts are signed with an Apple **Developer ID Application** certificate and notarized via `notarytool`.
+2. Update manifests and bundles are cryptographically verified via Tauri v2's `tauri-plugin-updater` using an offline **Ed25519 (minisign)** public key pinned inside the signed binary.
+
+Until then, verify every manual download using `SHA256SUMS.txt` and GitHub SLSA Build Provenance attestations below.
+
 ## Verifying Release Provenance & Integrity
 
 Starting with CI-built releases, artifacts include both `SHA256SUMS.txt` and GitHub SLSA Build Provenance attestations:

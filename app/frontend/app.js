@@ -2,6 +2,8 @@ const { invoke } = window.__TAURI__.core;
     const { listen } = window.__TAURI__.event;
 
     let cfg = null;
+    let appVersion = '2.4.4';
+    let lastFocusedBeforeModal = null;
     let lastSnap = null;
     let lastTuning = null;
     let lastReport = '';
@@ -152,7 +154,8 @@ const { invoke } = window.__TAURI__.core;
         msgCustomNeedHelper: 'Kaydedildi. Uygulamak için üstten "Etkinleştir..." butonuna tıklayın.',
         msgProfileDeleted: '"{name}" profili silindi.', msgProfileCreated: '"{name}" profili oluşturuldu ve etkinleştirildi.',
         customFixedName: 'Özel Sabit ({rpm} RPM)', customSensorName: 'Özel Sensör ({s}-{m}°C)',
-        repTitle: '=== EXIS v2.0 DURUM RAPORU ===',
+        repTitle: '=== EXIS v{ver} DURUM RAPORU ===',
+        prefVersionNote: 'EXIS v{ver} · Sıfır telemetri (PRIVACY.md) · İmzalı otomatik güncelleyici Developer ID + Ed25519 anahtarıyla etkinleştirilecektir. Temiz kaldırma: ./scripts/uninstall-exis.sh',
         repHw: 'Donanım     ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Depolama    ',
         repTemp: 'Sıcaklık    ', repCool: 'Soğutma     ', repEngines: 'AI Motorlar ', repLoaded: 'Aktif Model ',
         repInstalled: 'Kurulu Adet ', repPorts: 'Açık Portlar', repTuning: 'Ollama Ayar ', repTop: 'Ağır Uyg.   ', repAdvice: 'Değerlendirme',
@@ -256,7 +259,8 @@ const { invoke } = window.__TAURI__.core;
         msgCustomNeedHelper: 'Saved. Click "Enable..." above to apply hardware fan speed.',
         msgProfileDeleted: 'Deleted profile "{name}".', msgProfileCreated: 'Created and activated "{name}".',
         customFixedName: 'Custom Fixed ({rpm} RPM)', customSensorName: 'Custom Sensor ({s}-{m}°C)',
-        repTitle: '=== EXIS v2.0 STATUS REPORT ===',
+        repTitle: '=== EXIS v{ver} STATUS REPORT ===',
+        prefVersionNote: 'EXIS v{ver} · Zero telemetry (PRIVACY.md) · Signed auto-updater will ship with Developer ID + Ed25519 signing. Clean uninstall: ./scripts/uninstall-exis.sh',
         repHw: 'Hardware    ', repRam: 'RAM         ', repSwapGpu: 'Swap & GPU  ', repStorage: 'Storage     ',
         repTemp: 'Temperature ', repCool: 'Cooling     ', repEngines: 'AI Engines  ', repLoaded: 'Loaded Model',
         repInstalled: 'Installed   ', repPorts: 'Open Ports  ', repTuning: 'Ollama Env  ', repTop: 'Top Apps    ', repAdvice: 'Assessment  ',
@@ -367,6 +371,7 @@ const { invoke } = window.__TAURI__.core;
       });
       resetDomMemo();
       renderPresetsUI();
+      setText('prefVersionInfo', t('prefVersionNote', { ver: appVersion }));
       if (lastSnap) renderSnapshot(lastSnap);
     }
 
@@ -374,11 +379,17 @@ const { invoke } = window.__TAURI__.core;
       if (activeTab === name) return;
       activeTab = name;
       document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
       const pane = $('pane-' + name);
       if (pane) pane.classList.add('active');
       const btn = document.querySelector(`.nav-btn[data-tab="${name}"]`);
-      if (btn) btn.classList.add('active');
+      if (btn) {
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+      }
       if (lastSnap) renderActiveTab(lastSnap);
     }
 
@@ -391,6 +402,10 @@ const { invoke } = window.__TAURI__.core;
 
     function closeModals() {
       document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open'));
+      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+        lastFocusedBeforeModal.focus();
+      }
+      lastFocusedBeforeModal = null;
     }
 
     function fmtBytes(bytes) {
@@ -478,7 +493,9 @@ const { invoke } = window.__TAURI__.core;
       const asMode = cfg.auto_switch_mode || (cfg.stress_auto_cool ? 'stress' : cfg.ai_auto_cool ? 'ai' : 'off');
       cfg.auto_switch_mode = asMode;
       document.querySelectorAll('[data-autoswitch]').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-autoswitch') === asMode);
+        const active = btn.getAttribute('data-autoswitch') === asMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
       });
       document.getElementById('autoPresetRow')?.classList.toggle('dimmed', asMode === 'off');
 
@@ -490,7 +507,9 @@ const { invoke } = window.__TAURI__.core;
       if (tgChk) tgChk.checked = tgEnabled;
       document.getElementById('thermalGuardSeg')?.classList.toggle('dimmed', !tgEnabled);
       document.querySelectorAll('[data-tguard]').forEach(btn => {
-        btn.classList.toggle('active', tgEnabled && btn.getAttribute('data-tguard') === tgMode);
+        const active = tgEnabled && btn.getAttribute('data-tguard') === tgMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
       });
       const tgFloorEl = document.getElementById('thermalGuardFloorLbl');
       if (tgFloorEl) tgFloorEl.textContent = tgEnabled ? t('lblGuardFloor') : t('lblGuardOffShort');
@@ -549,7 +568,7 @@ const { invoke } = window.__TAURI__.core;
         : '—';
 
       return [
-        t('repTitle'),
+        t('repTitle', { ver: appVersion }),
         `${t('repHw')}: ${s.chip_name} (${s.model_id || 'Mac'}) · ${s.os_version}`,
         `${t('repRam')}: ${s.ram_pct.toFixed(1)}% (${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}) | ${t('freeLbl')}: ${fmtBytes(s.avail_mem)} | ${t('repPressure')}: ${pressureText(s.mem_pressure)}`,
         `${t('repSwapGpu')}: Swap ${fmtBytes(s.used_swap)} / ${fmtBytes(s.total_swap)} | GPU Wired Max: ${s.gpu_limit_gb.toFixed(1)} GB | CPU: ${Math.round(s.cpu_pct)}%`,
@@ -879,6 +898,7 @@ const { invoke } = window.__TAURI__.core;
     // ---- HIG CONFIRMATION FLOWS ----
     function openCleanModal() {
       if (!lastSnap) return;
+      lastFocusedBeforeModal = document.activeElement;
       const box = document.getElementById('cleanModalList');
       if (lastSnap.cleanable_apps.length === 0) {
         box.innerHTML = `<div class="muted">${t('cleanNone')}</div>`;
@@ -1090,6 +1110,7 @@ const { invoke } = window.__TAURI__.core;
       setTimeout(refreshAll, 700);
     }
     function openPresetModal() {
+      lastFocusedBeforeModal = document.activeElement;
       const ed = readEditorMode();
       const desc = ed.mode === 'auto'
         ? t('sumAuto')
@@ -1265,6 +1286,10 @@ const { invoke } = window.__TAURI__.core;
     listen('force-refresh', async () => { await loadPrefs(); await refreshAll(true); });
 
     (async () => {
+      try {
+        const v = await invoke('get_app_version');
+        if (typeof v === 'string' && v.trim()) appVersion = v.trim();
+      } catch (_) {}
       await loadPrefs();
       await loadTuning();
       await refreshAll(true);
