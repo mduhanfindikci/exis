@@ -6,24 +6,24 @@ EXIS is designed around a **Zero-Root by Default** and **Zero-Telemetry** archit
 
 | Mode | Root / `sudo` Required | Background Daemon | Network Access | Capabilities |
 | :--- | :---: | :---: | :---: | :--- |
-| **Default (Read-Only — Current Release)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning |
-| **Fan Write Control (Disabled — Pending Developer ID)** | Disabled | Planned: `SMAppService` LaunchDaemon + XPC | **None** | Disabled until Developer ID signed `SMAppService` daemon with XPC Team ID caller verification ships |
+| **Default (Read-Only)** | **No** | **No** | Loopback `127.0.0.1` only | Unified Memory, Swap, AppleSMC/IOKit sensors, Local AI detection, Ollama tuning (with plist backup/restore) |
+| **Optional Fan Control** | One-time Admin Prompt | On-demand crash-safe watchdog only while manual RPM is active | **None** | `auto`, `auto-all`, `set <0..3> <rpm>`, `watch <ppid> <ms>` via minimal `/Library/Application Support/EXIS/exis-fan-helper` (`root:staff`, `4750`) |
 
-## Legacy `exis-fan-helper` Security Hold & Permanent Architecture
+## `exis-fan-helper` Hardening & Future `SMAppService` Roadmap
 
-Source code retained for audit/migration: [`app/src-tauri/src/bin/fan_helper.rs`](app/src-tauri/src/bin/fan_helper.rs)
+Source code: [`app/src-tauri/src/bin/fan_helper.rs`](app/src-tauri/src/bin/fan_helper.rs)
 
-- **Why Legacy `setuid root` (`4755`) Installation Is Disabled:**
-  1. A `setuid root` binary on disk can be invoked by any local process without cryptographic caller authentication.
-  2. Elevating a binary from a user-writable `.app` bundle to `root:wheel` without Developer ID signature and Team ID verification violates macOS privilege-separation standards.
-- **Preserved Removal Path:** Existing installations of `/Library/Application Support/EXIS/exis-fan-helper` can still restore all fans to macOS Automatic and be uninstalled directly via **Fan Control → Remove Helper** or the command below.
-- **Permanent Architecture (Required Before Re-Enabling Fan Writes):**
-  1. Enroll in Apple Developer Program (Developer ID Application + Notarization).
-  2. Replace the `setuid` CLI with a blessed `SMAppService` privileged LaunchDaemon exposing a private Mach `NSXPCListener`.
-  3. Validate every XPC client connection via `audit_token_t` + `SecCodeCopyGuestWithAttributes` + `SecCodeCheckValidity` enforcing exact `TeamIdentifier`, bundle identifier (`com.mduhanfindikci.exis`), and Hardened Runtime flags (`CS_HARD | CS_KILL | CS_RUNTIME`).
-  4. Keep the existing strict SMC key allowlist (`F[0..3]Md`, `F[0..3]Tg`, `FS! `, `Ftst`), hardware `F*Mn`/`F*Mx` bounds, and crash-safe watchdog restoration.
+- **Explicit Opt-In & Risk Consent:** Fan control starts disabled (Read-Only). Enabling it requires explicitly checking the hardware risk acknowledgment (`TERMS.md`) and authenticating with macOS administrator credentials.
+- **Pre-Elevation Verification & Restricted Permissions:** Before elevation, EXIS verifies the bundled helper is a regular non-symlink file inside the app bundle and passes `codesign --verify --strict`. It is installed atomically as `root:staff` mode `4750` (world read/execute removed; directory `root:wheel` `755`). Outdated or legacy `4755` helpers trigger a startup banner prompting one-click update or removal.
+- **Strict Hardware Safety Guardrails:**
+  - Strict SMC key allowlist (`F[0..3]Md`, `F[0..3]Tg`, `FS! `, `Ftst`) and runtime command allowlist (`auto-all`, `auto <0..3>`, `set <0..3> <800..=10000>`).
+  - Hardware `F*Mn`/`F*Mx` RPM bounds enforced inside the helper itself.
+  - Soft Thermal Guard, 100°C emergency lock, crash-safe parent-PID/heartbeat watchdog (`watch`), and automatic restoration to macOS Automatic on app exit or uninstall.
+- **Known Limitation & Planned Upgrade (Pending Apple Developer ID):** Because this open-source release is currently distributed without a paid Apple Developer ID certificate, local fan writes use a `4750 root:staff` setuid helper rather than a signed `SMAppService` LaunchDaemon + XPC service with cryptographic Team ID caller verification. On shared multi-user Macs where other users belong to the `staff` group, prefer Read-Only mode or uninstall the helper. Once an Apple Developer ID is provisioned, `exis-fan-helper` will migrate to a notarized `SMAppService` LaunchDaemon + `NSXPCListener` enforcing `audit_token_t` + `TeamIdentifier` + Hardened Runtime checks.
 
-### One-Command Complete Removal of Legacy `exis-fan-helper`
+### One-Command Complete Removal of `exis-fan-helper`
+
+Fans can be restored to macOS Automatic and the helper removed via **Fan Control → Remove Helper**, or manually:
 
 ```bash
 sudo rm -f "/Library/Application Support/EXIS/exis-fan-helper"

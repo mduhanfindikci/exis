@@ -883,21 +883,43 @@ mod tests {
     }
 
     #[test]
-    fn install_fan_helper_is_disabled_until_signed_smappservice() {
-        assert!(
-            install_fan_helper_impl().is_err(),
-            "legacy setuid fan helper installation must remain fail-closed until signed SMAppService + XPC"
-        );
+    fn install_fan_helper_enforces_4750_and_signature_verification() {
         let cmds = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
             .expect("failed to read commands.rs");
         for line in cmds.lines() {
             let code = line.split("//").next().unwrap_or("");
             assert!(
-                !code.contains("4755") && !code.contains("chmod 4"),
-                "commands.rs must not install setuid-root binaries: {}",
+                !code.contains("4755"),
+                "commands.rs must not install world-executable 4755 helper: {}",
                 line.trim()
             );
         }
+        assert!(
+            cmds.contains("root:staff") && cmds.contains("4750"),
+            "commands.rs must restrict fan helper to root:staff with mode 4750"
+        );
+        assert!(
+            cmds.contains("/usr/bin/codesign") && cmds.contains("--verify") && cmds.contains("--strict"),
+            "commands.rs must run strict codesign verification on bundled helper before elevation"
+        );
+        assert!(
+            cmds.contains("is_symlink()"),
+            "commands.rs must reject symlinked helper candidates"
+        );
+
+        let index_html = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/index.html"),
+        )
+        .expect("failed to read index.html");
+        assert!(
+            index_html.contains("id=\"fanRiskAck\"")
+                && !index_html.contains("id=\"fanRiskAck\" checked"),
+            "fan helper install modal must require explicit unchecked risk acknowledgment"
+        );
+        assert!(
+            index_html.contains("id=\"btnAllowHelper\" disabled"),
+            "fan helper install button must be disabled until risk checkbox is checked"
+        );
     }
 
     #[test]
@@ -1060,33 +1082,28 @@ mod tests {
     }
 
     #[test]
-    fn legacy_setuid_helper_blocks_set_and_watch_but_preserves_auto_restore() {
-        // Explicit allowlist: only auto-all and auto <0..3> are permitted
-        assert!(is_legacy_helper_arg_allowed(&["auto-all"]));
-        assert!(is_legacy_helper_arg_allowed(&["auto", "0"]));
-        assert!(is_legacy_helper_arg_allowed(&["auto", "3"]));
-        assert!(!is_legacy_helper_arg_allowed(&["auto", "4"]));
-        assert!(!is_legacy_helper_arg_allowed(&["set", "0", "2000"]));
-        assert!(!is_legacy_helper_arg_allowed(&["watch", "1234", "10000"]));
-        assert!(!is_legacy_helper_arg_allowed(&[]));
+    fn fan_helper_arg_allowlist_and_uninstall_auto_restore() {
+        // Explicit allowlist for run_fan_helper
+        assert!(is_fan_helper_arg_allowed(&["auto-all"]));
+        assert!(is_fan_helper_arg_allowed(&["auto", "0"]));
+        assert!(is_fan_helper_arg_allowed(&["auto", "3"]));
+        assert!(is_fan_helper_arg_allowed(&["set", "0", "800"]));
+        assert!(is_fan_helper_arg_allowed(&["set", "3", "10000"]));
 
-        // Runtime gate refuses set/watch fail-closed even if helper exists on disk
-        assert!(!run_fan_helper(&["set", "0", "2000"]));
+        // Out-of-bounds, watchdog, and arbitrary arguments must be rejected fail-closed
+        assert!(!is_fan_helper_arg_allowed(&["auto", "4"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "4", "2000"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "0", "799"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "0", "10001"]));
+        assert!(!is_fan_helper_arg_allowed(&["set", "0", "abc"]));
+        assert!(!is_fan_helper_arg_allowed(&["watch", "1234", "10000"]));
+        assert!(!is_fan_helper_arg_allowed(&["--help"]));
+        assert!(!is_fan_helper_arg_allowed(&[]));
+
+        // Runtime gate rejects disallowed args before ever touching the helper
         assert!(!run_fan_helper(&["watch", "1234", "10000"]));
-
-        // Production thermal.rs must never spawn "set" or "watch" on legacy helper
-        let thermal_rs = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/thermal.rs"),
-        )
-        .expect("failed to read thermal.rs");
-        for line in thermal_rs.lines() {
-            let code = line.split("//").next().unwrap_or("");
-            assert!(
-                !code.contains("\"set\"") && !code.contains("\"watch\""),
-                "thermal.rs must not invoke legacy setuid helper with set/watch: {}",
-                line.trim()
-            );
-        }
+        assert!(!run_fan_helper(&["set", "0", "100"]));
+        assert!(!run_fan_helper(&[]));
 
         // Uninstall path must preserve restoring fans to macOS Automatic first
         let cmds_rs = fs::read_to_string(

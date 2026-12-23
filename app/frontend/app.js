@@ -77,13 +77,14 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'Kurulu Ollama modeli bulunamadı.',
         fitTooltip: 'Aktif yüklü model RAM\'i geri kazanılabilir sayılır. KV Cache çarpanı: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Güvenlik Kilidi Aktif:</strong> Çip sıcaklığı 88°C eşiğine ulaştığı için maksimum soğutma devrede.',
-        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)',
-        fanReadOnlyDesc: 'Eski setuid yardımcı kurulumu güvenlik gereği kapatılmıştır. Fan hızı değiştirme, Apple Developer ID imzalı SMAppService + XPC mimarisiyle yeniden etkinleştirilecektir. Canlı sensör ve RPM izleme salt-okunur çalışır.',
-        btnEnableFan: 'Developer ID Bekleniyor', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
+        fanReadOnlyTitle: 'Fan Kontrolü Salt-Okunur Modda',
+        fanReadOnlyDesc: 'Devir ayarlamak için açık risk onayı ve tek seferlik yönetici izniyle yerel fan yardımcısı (4750 root:staff) kurulur; sonrasında şifre sormaz.',
+        btnEnableFan: 'Etkinleştir...', btnUpdateHelper: 'Güncelle...', fanEditorTitle: 'Özel Fan Ayarı (Manuel)', badgeCustomActive: 'Özel Ayar Aktif', btnResetDefaults: 'Varsayılana Sıfırla', msgResetDefaults: 'Fan profilleri varsayılana sıfırlandı (Otomatik).', fanlessTitle: 'Fansız Mac Modeli (Pasif Soğutma)', fanlessDesc: 'Bu Mac modelinde donanım fanı bulunmuyor. Sıcaklık sensörleri ve bellek koruması canlı çalışmaya devam eder.', fanlessBadge: 'Pasif Soğutma', fanlessShort: 'Fansız',
         bannerSensorFault: 'Sensör okuma hatası: Güvenlik için fanlar macOS Otomatik moduna döndürüldü.',
         bannerHelperError: 'Fan yardımcısı hatası: Güvenlik için macOS Otomatik modu devrede.',
-        legacyHelperWarnTitle: 'Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Kurulu',
-        legacyHelperWarnDesc: 'Sisteminizde eski 4755 setuid fan yardımcısı algılandı. EXIS güvenlik için bu yardımcıyı set/watch amacıyla asla çalıştırmaz. Fanları macOS Otomatik moduna döndürüp yardımcıyı güvenle kaldırın.',
+        legacyHelperWarnTitle: 'Eski Fan Yardımcısı Algılandı (Watchdog Güncellemesi Gerekli)',
+        legacyHelperWarnDesc: 'Sisteminizde eski sürüm bir exis-fan-helper kurulu. Çökme koruması (watchdog) ve 4750 izin sıkılaştırması için yardımcıyı güncelleyin veya kaldırın.',
+        fanRiskAckLbl: 'AppleSMC fan kontrolünün düşük seviyeli donanım kayıtlarına yazdığını ve sorumluluğun bana ait olduğunu onaylıyorum (TERMS.md).',
         fanModeAutoHtml: '<strong>Otomatik (macOS)</strong> — Sistem sıcaklığa göre yönetir',
         fanModeFixedHtml: '<strong>Sabit devir değeri</strong>',
         fanModeSensorHtml: '<strong>Sensör-bazlı değer</strong>',
@@ -143,7 +144,7 @@ const { invoke } = window.__TAURI__.core;
         btnCancel: 'İptal', btnConfirmClean: 'Seçilenleri Kapat ve Temizle',
         fanPermTitle: 'Fan Kontrolü Yetki Bilgilendirmesi',
         fanPermDesc: 'macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:',
-        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
+        fanPermDetailsHtml: '<div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Kapsam:</strong> Sadece <code>auto</code>, <code>auto-all</code>, <code>set &lt;fan&gt; &lt;rpm&gt;</code> ve <code>watch</code> komutlarını kabul eder; ağ erişimi yoktur.</div><div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code>, dosya <code>root:staff (4750)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır, çökme watchdog\'u ve çıkışta Otomatik moda dönüş zorunludur.</div><div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>',
         btnDismiss: 'Vazgeç', btnAllowHelper: 'Anladım, İzin Ver',
         msgWaitAdmin: 'macOS yönetici izni bekleniyor...', msgHelperReady: 'Fan kontrolü etkinleştirildi. Artık şifresiz yönetebilirsiniz.',
         msgHelperErr: 'İptal edildi veya hata oluştu: {err}',
@@ -185,13 +186,14 @@ const { invoke } = window.__TAURI__.core;
         noInstalledModels: 'No installed Ollama models found.',
         fitTooltip: 'Loaded model RAM is counted as reclaimable. KV Cache factor: {kv} (x{mult})',
         fanSafetyBannerHtml: '<strong>Safety Override Active:</strong> Chip reached 88°C threshold; emergency max cooling is engaged.',
-        fanReadOnlyTitle: 'Fan Control in Read-Only Mode (Security Hold)',
-        fanReadOnlyDesc: 'Legacy setuid fan helper installation is disabled for security. Hardware fan writes will return once an Apple Developer ID signed SMAppService + XPC daemon ships. Live sensor and RPM telemetry remains active.',
-        btnEnableFan: 'Requires Developer ID', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
+        fanReadOnlyTitle: 'Fan Control in Read-Only Mode',
+        fanReadOnlyDesc: 'To adjust RPM, a minimal local fan helper (4750 root:staff) is installed once after explicit risk consent and admin authorization; no password needed afterward.',
+        btnEnableFan: 'Enable...', btnUpdateHelper: 'Update...', fanEditorTitle: 'Custom Fan Control (Manual)', badgeCustomActive: 'Custom Active', btnResetDefaults: 'Reset Defaults', msgResetDefaults: 'Fan profiles restored to defaults (Automatic).', fanlessTitle: 'Fanless Mac Detected (Passive Cooling)', fanlessDesc: 'This Mac does not have a hardware fan. Temperature sensors and memory protection remain active.', fanlessBadge: 'Passive Cooling', fanlessShort: 'Fanless',
         bannerSensorFault: 'Sensor read fault: Fans restored to macOS Automatic mode for hardware safety.',
         bannerHelperError: 'Fan helper error: Fans kept in macOS Automatic mode for safety.',
-        legacyHelperWarnTitle: 'Security Warning: Legacy Setuid Fan Helper Installed',
-        legacyHelperWarnDesc: 'A legacy setuid-root fan helper was detected on this Mac. For security, EXIS never executes it for set or watch commands. Remove it safely (fans will be restored to macOS Automatic first).',
+        legacyHelperWarnTitle: 'Outdated Fan Helper Detected (Watchdog Update Recommended)',
+        legacyHelperWarnDesc: 'An older exis-fan-helper binary is installed on this Mac. Update it for crash-safe watchdog support and 4750 permission hardening, or remove it cleanly.',
+        fanRiskAckLbl: 'I acknowledge that AppleSMC fan control writes to undocumented hardware registers and I use it at my own risk (TERMS.md).',
         fanModeAutoHtml: '<strong>Automatic (macOS)</strong> — Managed dynamically by macOS',
         fanModeFixedHtml: '<strong>Fixed RPM value</strong>',
         fanModeSensorHtml: '<strong>Sensor-based curve</strong>',
@@ -251,7 +253,7 @@ const { invoke } = window.__TAURI__.core;
         btnCancel: 'Cancel', btnConfirmClean: 'Quit Selected & Clean',
         fanPermTitle: 'Fan Control Permission Notice',
         fanPermDesc: 'Due to macOS security, modifying fan speed requires installing a minimal open-source helper once with administrator privileges:',
-        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code> and <code>set &lt;fan&gt; &lt;rpm&gt;</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code>; enforces soft thermal protection, 100°C emergency lock, and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
+        fanPermDetailsHtml: '<div><strong>Install Path:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div><div><strong>Scope:</strong> Accepts only <code>auto</code>, <code>auto-all</code>, <code>set &lt;fan&gt; &lt;rpm&gt;</code>, and <code>watch</code>; zero network access.</div><div><strong>Protection:</strong> Locked to <code>root:wheel (755)</code> dir and <code>root:staff (4750)</code> binary; enforces soft thermal protection, 100°C emergency lock, crash-safe watchdog, and auto-restore on exit.</div><div><strong>Removal:</strong> Uninstall anytime via <em>Fan Control → Remove Helper</em>.</div>',
         btnDismiss: 'Cancel', btnAllowHelper: 'Understood, Authorize',
         msgWaitAdmin: 'Waiting for macOS administrator authorization...', msgHelperReady: 'Fan control enabled. No password required going forward.',
         msgHelperErr: 'Cancelled or error: {err}',
@@ -754,7 +756,7 @@ const { invoke } = window.__TAURI__.core;
       const helperEl = $('fanHelperBanner');
       if (helperEl) helperEl.style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
       const enableBtn = $('btnEnableFan');
-      if (enableBtn) enableBtn.disabled = true;
+      if (enableBtn) enableBtn.disabled = !hasFans;
       const removeEl = $('btnRemoveHelper');
       if (removeEl) removeEl.style.display = (s.fan_helper_installed || s.fan_helper_ready) ? 'inline-flex' : 'none';
 
@@ -896,7 +898,7 @@ const { invoke } = window.__TAURI__.core;
 
       const legacyBanner = $('legacyHelperStartupBanner');
       if (legacyBanner) {
-        legacyBanner.style.display = (s.fan_helper_installed || s.fan_helper_ready) ? 'flex' : 'none';
+        legacyBanner.style.display = s.fan_helper_outdated ? 'flex' : 'none';
       }
 
       ramHistory.push(s.ram_pct);
@@ -951,17 +953,24 @@ const { invoke } = window.__TAURI__.core;
     }
 
     function openFanPermModal() {
-      showFanMsg(t('fanReadOnlyDesc'));
+      lastFocusedBeforeModal = document.activeElement;
+      const ack = document.getElementById('fanRiskAck');
+      const allowBtn = document.getElementById('btnAllowHelper');
+      if (ack) ack.checked = false;
+      if (allowBtn) allowBtn.disabled = true;
+      document.getElementById('fanPermModal').classList.add('open');
     }
 
     async function confirmEnableFanHelper() {
+      const ack = document.getElementById('fanRiskAck');
+      if (ack && !ack.checked) return;
       closeModals();
       const msg = document.getElementById('fanMsg');
       msg.textContent = t('msgWaitAdmin');
       try {
         await invoke('install_fan_helper');
         msg.textContent = t('msgHelperReady');
-        await refreshAll();
+        await refreshAll(true);
       } catch (e) {
         msg.textContent = t('msgHelperErr', { err: e });
       }
@@ -1409,6 +1418,8 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
     { const el = document.querySelector('[data-ev="ev-66"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
     { const el = document.querySelector('[data-ev="ev-67"]'); if (el) el.addEventListener('click', function(event) { restoreOllamaBackup(); }); }
+    { const el = document.querySelector('[data-ev="ev-68"]'); if (el) el.addEventListener('click', function(event) { openFanPermModal(); }); }
+    { const el = document.querySelector('[data-ev="ev-69"]'); if (el) el.addEventListener('change', function(event) { const b = document.getElementById('btnAllowHelper'); if (b) b.disabled = !this.checked; }); }
   }
 
   if (document.readyState === 'loading') {

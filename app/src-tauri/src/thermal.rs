@@ -79,6 +79,66 @@ pub(crate) fn is_fan_helper_installed() -> bool {
     fs::symlink_metadata(HELPER_INSTALL_PATH).is_ok()
 }
 
+pub(crate) fn is_fan_helper_outdated() -> bool {
+    if !is_fan_helper_installed() {
+        return false;
+    }
+    let Some(bundled) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("exis-fan-helper")))
+    else {
+        return false;
+    };
+    let (Ok(b_meta), Ok(i_meta)) = (fs::metadata(&bundled), fs::metadata(HELPER_INSTALL_PATH)) else {
+        return false;
+    };
+
+    #[cfg(unix)]
+    let i_mode = {
+        use std::os::unix::fs::MetadataExt;
+        let m = i_meta.mode();
+        // Treat world-readable/executable legacy 4755 helper as outdated so user is prompted to tighten to 4750
+        if (m & 0o007) != 0 {
+            return true;
+        }
+        m
+    };
+    #[cfg(not(unix))]
+    let i_mode: u32 = 0;
+
+    if b_meta.len() != i_meta.len() {
+        return true;
+    }
+
+    type HelperCacheKey = (u64, Option<std::time::SystemTime>, u64, Option<std::time::SystemTime>, u32);
+    static CACHE: std::sync::OnceLock<Mutex<Option<(HelperCacheKey, bool)>>> =
+        std::sync::OnceLock::new();
+    let key: HelperCacheKey = (
+        b_meta.len(),
+        b_meta.modified().ok(),
+        i_meta.len(),
+        i_meta.modified().ok(),
+        i_mode,
+    );
+    let slot = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = slot.lock() {
+        if let Some((cached_key, cached_val)) = &*guard {
+            if *cached_key == key {
+                return *cached_val;
+            }
+        }
+    }
+
+    let outdated = match (fs::read(&bundled), fs::read(HELPER_INSTALL_PATH)) {
+        (Ok(b), Ok(i)) => b != i,
+        _ => false,
+    };
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some((key, outdated));
+    }
+    outdated
+}
+
 pub(crate) fn is_fan_helper_ready() -> bool {
     let p = Path::new(HELPER_INSTALL_PATH);
     #[cfg(unix)]
@@ -103,13 +163,44 @@ pub(crate) fn is_fan_helper_ready() -> bool {
     false
 }
 
-/// Strict allowlist for the legacy setuid helper: ONLY safe fan-auto restoration is permitted.
-/// Never invoke the unauthenticated legacy setuid helper for `set` or `watch`.
-pub(crate) fn is_legacy_helper_arg_allowed(args: &[&str]) -> bool {
+/// Strict allowlist of arguments passed to `run_fan_helper`.
+pub(crate) fn is_fan_helper_arg_allowed(args: &[&str]) -> bool {
     match args {
         ["auto-all"] => true,
         ["auto", idx] => idx.parse::<u8>().is_ok_and(|i| i < 4),
+        ["set", idx, rpm] => {
+            idx.parse::<u8>().is_ok_and(|i| i < 4)
+                && rpm.parse::<u32>().is_ok_and(|r| (800..=10_000).contains(&r))
+        }
         _ => false,
+    }
+}
+
+const WATCHDOG_HEARTBEAT_TIMEOUT_MS: u64 = 10_000;
+
+pub(crate) fn ensure_fan_watchdog() {
+    if !is_fan_helper_ready() {
+        return;
+    }
+    if let Ok(mut guard) = watchdog_slot().lock() {
+        if let Some(child) = guard.as_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+        }
+        *guard = None;
+        let ppid = std::process::id().to_string();
+        let timeout_ms = WATCHDOG_HEARTBEAT_TIMEOUT_MS.to_string();
+        if let Ok(child) = Command::new(HELPER_INSTALL_PATH)
+            .env_clear()
+            .args(["watch", &ppid, &timeout_ms])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            *guard = Some(child);
+        }
     }
 }
 
@@ -129,8 +220,25 @@ fn reap_watchdog_child(mut child: std::process::Child) {
 }
 
 pub(crate) fn send_fan_watchdog_heartbeat() {
-    // Legacy setuid watchdog spawning is disabled; reap any stale handle if present.
-    stop_fan_watchdog();
+    use std::io::Write as _;
+    let dead_child = if let Ok(mut guard) = watchdog_slot().lock() {
+        let mut drop_dead = false;
+        if let Some(child) = guard.as_mut() {
+            let write_failed = child
+                .stdin
+                .as_mut()
+                .is_some_and(|stdin| stdin.write_all(b"HB\n").and_then(|_| stdin.flush()).is_err());
+            if !matches!(child.try_wait(), Ok(None)) || write_failed {
+                drop_dead = true;
+            }
+        }
+        if drop_dead { guard.take() } else { None }
+    } else {
+        None
+    };
+    if let Some(child) = dead_child {
+        reap_watchdog_child(child);
+    }
 }
 
 pub(crate) fn stop_fan_watchdog() {
@@ -141,11 +249,14 @@ pub(crate) fn stop_fan_watchdog() {
 }
 
 pub(crate) fn run_fan_helper(args: &[&str]) -> bool {
-    if !is_legacy_helper_arg_allowed(args) {
+    if !is_fan_helper_arg_allowed(args) {
         return false;
     }
     if !is_fan_helper_ready() {
         return false;
+    }
+    if matches!(args.first().copied(), Some("set")) {
+        ensure_fan_watchdog();
     }
     Command::new(HELPER_INSTALL_PATH)
         .env_clear()
@@ -155,12 +266,9 @@ pub(crate) fn run_fan_helper(args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(test)]
 const MIN_VALID_TEMP_C: f64 = 1.0;
-#[cfg(test)]
 const MAX_VALID_TEMP_C: f64 = 130.0;
 
-#[cfg(test)]
 pub(crate) fn is_valid_temp_c(t: f64) -> bool {
     t.is_finite() && (MIN_VALID_TEMP_C..=MAX_VALID_TEMP_C).contains(&t)
 }
@@ -190,7 +298,6 @@ pub(crate) fn apply_fan_auto_all() -> bool {
     ok
 }
 
-#[cfg(test)]
 pub(crate) fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
     match mode {
         "balanced" => (90.0, 82.0, 68.0),
@@ -199,7 +306,6 @@ pub(crate) fn thermal_guard_thresholds(mode: &str) -> (f64, f64, f64) {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
     let cpu_avg = sensors
         .iter()
@@ -230,7 +336,6 @@ pub(crate) fn compute_chip_avg_temp(sensors: &[TempSensor]) -> Option<f64> {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn per_fan_guard_rpm(
     phase: ThermalPhase,
     primary_floor: u32,
@@ -253,7 +358,6 @@ pub(crate) fn per_fan_guard_rpm(
     scaled.clamp(f_min, f_max)
 }
 
-#[cfg(test)]
 pub(crate) fn evaluate_thermal_guard(
     state: &mut ThermalGuardState,
     enabled: bool,
@@ -374,14 +478,12 @@ pub(crate) fn evaluate_thermal_guard(
     }
 }
 
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FanAction {
     AutoAll,
     SetFans(Vec<(usize, u32)>),
 }
 
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FanTickPlan {
     pub(crate) action: FanAction,
@@ -389,7 +491,6 @@ pub(crate) struct FanTickPlan {
     pub(crate) ai_boost: bool,
 }
 
-#[cfg(test)]
 pub(crate) fn plan_fan_tick(
     cfg: &AppConfig,
     sensors: &[TempSensor],
@@ -554,16 +655,13 @@ pub(crate) fn plan_fan_tick(
 }
 
 pub(crate) fn apply_fan_preset_tick(
-    _cfg: &AppConfig,
-    _sensors: &[TempSensor],
+    cfg: &AppConfig,
+    sensors: &[TempSensor],
     fans: &[FanInfo],
-    _has_active_ai: bool,
-    _high_stress: bool,
+    has_active_ai: bool,
+    high_stress: bool,
     guard_state: &mut ThermalGuardState,
 ) -> (bool, bool) {
-    // P0 Security Hold: Never invoke the legacy setuid helper for manual RPM (`set`) or `watch`.
-    // If a legacy helper is still present on disk, restore macOS Automatic once on startup/transition
-    // so fans are never left stuck in an old manual mode while EXIS operates strictly Read-Only.
     if fans.is_empty() || !is_fan_helper_ready() {
         guard_state.phase = ThermalPhase::Normal;
         guard_state.current_rpm = 0;
@@ -571,18 +669,36 @@ pub(crate) fn apply_fan_preset_tick(
         return (false, false);
     }
 
-    if should_run_auto_all(guard_state, false) {
-        if apply_fan_auto_all() {
-            guard_state.applied_auto_verified = true;
-            guard_state.phase = ThermalPhase::Normal;
-            guard_state.current_rpm = 0;
-        } else {
+    let plan = plan_fan_tick(cfg, sensors, fans, has_active_ai, high_stress, guard_state);
+    match plan.action {
+        FanAction::AutoAll => {
+            if should_run_auto_all(guard_state, plan.safety_active) {
+                if !apply_fan_auto_all() {
+                    guard_state.applied_auto_verified = false;
+                    guard_state.phase = ThermalPhase::HelperError;
+                    guard_state.current_rpm = 0;
+                    return (true, false);
+                }
+                guard_state.applied_auto_verified = !plan.safety_active;
+            }
+        }
+        FanAction::SetFans(targets) => {
             guard_state.applied_auto_verified = false;
-            guard_state.phase = ThermalPhase::HelperError;
-            guard_state.current_rpm = 0;
-            return (true, false);
+            let mut all_ok = true;
+            for (i, rpm) in targets {
+                if !run_fan_helper(&["set", &i.to_string(), &rpm.to_string()]) {
+                    all_ok = false;
+                }
+            }
+            if !all_ok {
+                let _ = apply_fan_auto_all();
+                guard_state.applied_auto_verified = false;
+                guard_state.phase = ThermalPhase::HelperError;
+                guard_state.current_rpm = 0;
+                return (true, false);
+            }
         }
     }
 
-    (false, false)
+    (plan.safety_active, plan.ai_boost)
 }

@@ -6,14 +6,14 @@ EXIS is compiled natively for **Apple Silicon (`arm64`)** macOS systems. Intel (
 
 | Mac Family | Apple Silicon Generations | Thermal & Memory Telemetry | Fan Control Mode | Status |
 | :--- | :--- | :---: | :--- | :--- |
-| **Mac mini** | M4 (16 GB) | Verified (AppleSMC + IOKit) | Read-Only RPM telemetry (fan writes disabled pending Developer ID `SMAppService` + XPC) | **Hardware-Verified** |
-| **Mac mini** | M1 / M2 / M2 Pro / M4 Pro | Supported | Read-Only RPM telemetry | Architecture-Supported |
+| **Mac mini** | M4 (16 GB) | Verified (AppleSMC + IOKit) | Read-Only by default; Optional Fan Control (`exis-fan-helper` `4750 root:staff`) | **Hardware-Verified** |
+| **Mac mini** | M1 / M2 / M2 Pro / M4 Pro | Supported | Read-Only by default; Optional Fan Control | Architecture-Supported |
 | **MacBook Air** | M1 / M2 / M3 / M4 | Supported | **Fanless (0 fans)** — Read-Only mode | Architecture-Supported |
-| **MacBook Pro 14"/16"** | M1–M4 (Base / Pro / Max) | Supported | Read-Only RPM telemetry | Architecture-Supported |
-| **Mac Studio / Mac Pro** | M1–M4 (Max / Ultra) | Supported | Read-Only RPM telemetry | Architecture-Supported |
-| **iMac 24"** | M1 / M3 / M4 | Supported | Read-Only RPM telemetry | Architecture-Supported |
+| **MacBook Pro 14"/16"** | M1–M4 (Base / Pro / Max) | Supported | Read-Only by default; Optional Fan Control | Architecture-Supported |
+| **Mac Studio / Mac Pro** | M1–M4 (Max / Ultra) | Supported | Read-Only by default; Optional Fan Control | Architecture-Supported |
+| **iMac 24"** | M1 / M3 / M4 | Supported | Read-Only by default; Optional Fan Control | Architecture-Supported |
 
-> **Honesty Note:** Only models marked **Hardware-Verified** have been directly tested on physical hardware by the maintainer. Fan speed writes are currently disabled for security until an Apple Developer ID signed `SMAppService` + XPC daemon is released.
+> **Honesty Note:** Only models marked **Hardware-Verified** have been directly tested on physical hardware by the maintainer. Fan control is opt-in (requires explicit risk consent and admin authorization); migration to a Developer ID signed `SMAppService` + XPC daemon is planned once an Apple Developer account is provisioned.
 
 ## macOS Requirements
 

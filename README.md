@@ -13,9 +13,9 @@ EXIS is a lightweight, native macOS menu bar application built with **Rust**, **
 
 - **Unified Memory & Pressure Cockpit:** Live RAM usage, swap tracking, Apple Silicon wired GPU memory ceiling, and selective graceful background app cleanup.
 - **Native Hardware Sensors (AppleSMC + IOKit):** Reads CPU cores, GPU clusters, memory proximity, power manager die, and NVMe SSD temperatures directly with zero external binaries.
-- **Read-Only Hardware Monitoring & Safe Thermal Architecture:**
+- **Zero-Root Monitoring & Optional Hardened Fan Control:**
   - Works out of the box in **zero-root Read-Only mode** on all Apple Silicon Macs (including fanless MacBook Air models) for live CPU, GPU, memory, power manager, NVMe SSD, and fan RPM telemetry.
-  - **Security Hold on Fan Writes:** Legacy `setuid root` (`4755`) fan helper installation is **disabled** until a notarized Apple Developer ID `SMAppService` LaunchDaemon + XPC service with Team ID verification ships. Existing legacy helper installations can still safely restore fans to macOS Automatic and be uninstalled from the Fan Control tab.
+  - **Optional Fan Speed Control (`exis-fan-helper`):** Requires explicit user risk acknowledgment (`TERMS.md`) and one-time macOS administrator authorization to install a minimal, zero-network helper at `/Library/Application Support/EXIS/exis-fan-helper` (`root:staff`, `4750` — no world execute), verified with `codesign --verify --strict` prior to elevation. Enforces strict SMC key allowlisting, hardware min/max RPM clamping, Soft Thermal Guard, 100°C emergency lock, crash-safe watchdog restoration, and automatic return to macOS Automatic on quit or uninstall. *(Planned upgrade once an Apple Developer ID is provisioned: blessed `SMAppService` LaunchDaemon + XPC with Team ID caller verification.)*
 - **Local AI Awareness & Ollama Tuning:** Detects **Ollama**, **LM Studio**, **llama.cpp**, **Apple MLX**, **Jan**, and **ComfyUI** on `127.0.0.1`, with KV-cache-aware model fit calculation and `LaunchAgent` plist sync.
 - **Native macOS Experience:** Monochrome Retina template menu bar icon, Light/Dark Graphite theme, full **English & Turkish** localization (auto-detects macOS system language on first launch), keyboard-accessible controls, and macOS shortcuts (`⌘1–6`, `⌘R`, `⌘,`, `⌘W`).
 

@@ -111,7 +111,10 @@ jobs:
           EXEC_PATH="$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
           lipo -archs "$EXEC_PATH" | grep -qw "arm64"
 
-          test ! -e "$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
+          HELPER_PATH="$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
+          test -f "$HELPER_PATH"
+          lipo -archs "$HELPER_PATH" | grep -qw "arm64"
+          codesign --verify --strict "$HELPER_PATH"
           test -f "$APP_BUNDLE/Contents/Resources/LICENSE"
           test -f "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_LICENSES.md"
           test -f "$MOUNT_DIR/LICENSE"

@@ -34,10 +34,13 @@
   <div class="content">
     <div id="legacyHelperStartupBanner" class="banner warn u-s13" role="alert">
       <div>
-        <strong data-i18n="legacyHelperWarnTitle">Güvenlik Uyarısı: Eski Setuid Fan Yardımcısı Kurulu</strong>
-        <div class="muted" data-i18n="legacyHelperWarnDesc">Sisteminizde eski 4755 setuid fan yardımcısı algılandı. EXIS güvenlik için bu yardımcıyı set/watch amacıyla asla çalıştırmaz. Fanları macOS Otomatik moduna döndürüp yardımcıyı güvenle kaldırın.</div>
+        <strong data-i18n="legacyHelperWarnTitle">Eski Fan Yardımcısı Algılandı (Watchdog Güncellemesi Gerekli)</strong>
+        <div class="muted" data-i18n="legacyHelperWarnDesc">Sisteminizde eski sürüm bir exis-fan-helper kurulu. Çökme koruması (watchdog) ve 4750 izin sıkılaştırması için yardımcıyı güncelleyin veya kaldırın.</div>
       </div>
-      <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Yardımcıyı Kaldır</button>
+      <div class="u-s9">
+        <button class="btn primary" id="btnUpdateHelperGlobal" data-i18n="btnUpdateHelper" data-ev="ev-68">Güncelle...</button>
+        <button class="btn danger" id="btnRemoveHelperGlobal" data-i18n="btnRemoveHelper" data-ev="ev-66">Yardımcıyı Kaldır</button>
+      </div>
     </div>
 
     <!-- 1. KOKPİT -->
@@ -169,10 +172,10 @@
 
       <div id="fanHelperBanner" class="banner">
         <div>
-          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda (Güvenlik Koruması)</strong>
-          <div class="muted" data-i18n="fanReadOnlyDesc">Eski setuid yardımcı kurulumu güvenlik gereği kapatılmıştır. Fan hızı değiştirme, Apple Developer ID imzalı SMAppService + XPC mimarisiyle yeniden etkinleştirilecektir. Canlı sensör ve RPM izleme salt-okunur çalışır.</div>
+          <strong data-i18n="fanReadOnlyTitle">Fan Kontrolü Salt-Okunur Modda</strong>
+          <div class="muted" data-i18n="fanReadOnlyDesc">Devir ayarlamak için açık risk onayı ve tek seferlik yönetici izniyle yerel fan yardımcısı (4750 root:staff) kurulur; sonrasında şifre sormaz.</div>
         </div>
-        <button class="btn" id="btnEnableFan" disabled data-i18n="btnEnableFan" data-ev="ev-9">Developer ID Bekleniyor</button>
+        <button class="btn primary" id="btnEnableFan" data-i18n="btnEnableFan" data-ev="ev-9">Etkinleştir...</button>
       </div>
 
       <div class="split">
@@ -540,13 +543,17 @@
       <p data-i18n="fanPermDesc">macOS güvenliği gereği fan hızını değiştirmek için yalnızca tek seferlik yönetici izniyle küçük, açık kaynak bir yardımcı kurulur:</p>
       <div class="modal-box u-s37" data-i18n-html="fanPermDetailsHtml">
         <div><strong>Kurulum Yolu:</strong> <code class="path">/Library/Application Support/EXIS/exis-fan-helper</code></div>
-        <div><strong>Kapsam:</strong> Sadece <code>auto</code> ve <code>set &lt;fan&gt; &lt;rpm&gt;</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
-        <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code> ile kilitlenir; kademeli termal koruma, 100°C acil sınır ve çıkışta Otomatik moda dönüş zorunludur.</div>
+        <div><strong>Kapsam:</strong> Sadece <code>auto</code>, <code>auto-all</code>, <code>set &lt;fan&gt; &lt;rpm&gt;</code> ve <code>watch</code> komutlarını kabul eder; ağ erişimi yoktur.</div>
+        <div><strong>Koruma:</strong> Klasör <code>root:wheel (755)</code>, dosya <code>root:staff (4750)</code> ile kilitlenir; donanım RPM sınırları, 100°C acil koruma, çökme watchdog'u ve çıkışta Otomatik moda dönüş zorunludur.</div>
         <div><strong>Geri Alma:</strong> İstediğin zaman <em>Fan Kontrolü → Yardımcıyı Kaldır</em> ile tamamen silebilirsin.</div>
       </div>
+      <label class="u-s15">
+        <input type="checkbox" id="fanRiskAck" data-ev="ev-69" />
+        <span class="muted" data-i18n="fanRiskAckLbl">AppleSMC fan kontrolünün düşük seviyeli donanım kayıtlarına yazdığını ve riskin bana ait olduğunu onaylıyorum (TERMS.md).</span>
+      </label>
       <div class="modal-actions">
         <button class="btn" data-i18n="btnDismiss" data-ev="ev-61">Vazgeç</button>
-        <button class="btn primary" data-i18n="btnAllowHelper" data-ev="ev-62">Anladım, İzin Ver</button>
+        <button class="btn primary" id="btnAllowHelper" disabled data-i18n="btnAllowHelper" data-ev="ev-62">Anladım, İzin Ver</button>
       </div>
     </div>
   </div>

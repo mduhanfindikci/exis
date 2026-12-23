@@ -97,13 +97,15 @@ fi
 echo "==> [1/6] Running Rust unit tests & strict clippy audit..."
 (cd "$TAURI_DIR" && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
 
-echo "==> [2/6] Building EXIS.app release bundle (without legacy setuid helper)..."
+echo "==> [2/6] Building release fan helper (exis-fan-helper) & EXIS.app bundle..."
+(cd "$TAURI_DIR" && cargo build --locked --release --bin exis-fan-helper)
 # Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
 (cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app)
 
 BUNDLE_APP="$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
-# Ensure no unauthenticated legacy setuid helper binary is bundled into EXIS.app
-rm -f "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
+HELPER_BIN="$TAURI_DIR/target/release/exis-fan-helper"
+cp "$HELPER_BIN" "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
+chmod 755 "$BUNDLE_APP/Contents/MacOS/exis-fan-helper"
 
 # Copy license notices into EXIS.app BEFORE code signing so they are sealed by the signature
 for doc in LICENSE THIRD_PARTY_LICENSES.md; do
