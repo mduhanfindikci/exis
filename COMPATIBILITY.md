@@ -6,19 +6,19 @@ EXIS is compiled natively for **Apple Silicon (`arm64`)** macOS systems. Intel (
 
 | Mac Family | Apple Silicon Generations | Thermal & Memory Telemetry | Fan Control Mode | Status |
 | :--- | :--- | :---: | :--- | :--- |
-| **Mac mini** | M4 (16 GB) | Verified (AppleSMC + IOKit) | 1 fan · hardware `F0Mn`/`F0Mx` + crash-safe watchdog | **Hardware-Verified** |
-| **Mac mini** | M1 / M2 / M2 Pro / M4 Pro | Supported | 1 fan · dynamic `FNum` & hardware RPM bounds | Architecture-Supported |
-| **MacBook Air** | M1 / M2 / M3 / M4 | Supported | **Fanless (0 fans)** — automatic Read-Only mode; helper install disabled | Architecture-Supported |
-| **MacBook Pro 14"/16"** | M1–M4 (Base / Pro / Max) | Supported | 1–2 fans (`F0`–`F1`) · dynamic `FNum` & hardware RPM bounds | Architecture-Supported |
-| **Mac Studio / Mac Pro** | M1–M4 (Max / Ultra) | Supported | Multi-fan (`F0`–`F3` allowlist) · hardware RPM bounds | Architecture-Supported |
-| **iMac 24"** | M1 / M3 / M4 | Supported | 1–2 fans · dynamic `FNum` & hardware RPM bounds | Architecture-Supported |
+| **Mac mini** | M4 (16 GB) | Verified (AppleSMC + IOKit) | Read-Only RPM telemetry (fan writes disabled pending Developer ID `SMAppService` + XPC) | **Hardware-Verified** |
+| **Mac mini** | M1 / M2 / M2 Pro / M4 Pro | Supported | Read-Only RPM telemetry | Architecture-Supported |
+| **MacBook Air** | M1 / M2 / M3 / M4 | Supported | **Fanless (0 fans)** — Read-Only mode | Architecture-Supported |
+| **MacBook Pro 14"/16"** | M1–M4 (Base / Pro / Max) | Supported | Read-Only RPM telemetry | Architecture-Supported |
+| **Mac Studio / Mac Pro** | M1–M4 (Max / Ultra) | Supported | Read-Only RPM telemetry | Architecture-Supported |
+| **iMac 24"** | M1 / M3 / M4 | Supported | Read-Only RPM telemetry | Architecture-Supported |
 
-> **Honesty Note:** Only models marked **Hardware-Verified** have been directly tested on physical hardware by the maintainer. All other Apple Silicon models rely on dynamic `FNum` fan enumeration, model-specific `F*Mn`/`F*Mx` fail-closed RPM clamping, and IOKit/AppleSMC sensor discovery.
+> **Honesty Note:** Only models marked **Hardware-Verified** have been directly tested on physical hardware by the maintainer. Fan speed writes are currently disabled for security until an Apple Developer ID signed `SMAppService` + XPC daemon is released.
 
 ## macOS Requirements
 
-- **Minimum recommended:** macOS 13 (Ventura) or newer on Apple Silicon (`arm64`).
-- **CI & primary test target:** Latest GitHub Actions `macos-latest` (Apple Silicon) + local macOS Sequoia/Tahoe.
+- **Minimum supported:** macOS 13.0 (Ventura) or newer on Apple Silicon (`arm64`), enforced via `LSMinimumSystemVersion`.
+- **CI & primary test target:** GitHub Actions `macos-15` (`arm64`) + local Apple Silicon Mac mini M4.
 
 ## Cross-Checking EXIS Readings on Your Mac
 

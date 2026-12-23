@@ -13,34 +13,22 @@ EXIS is a lightweight, native macOS menu bar application built with **Rust**, **
 
 - **Unified Memory & Pressure Cockpit:** Live RAM usage, swap tracking, Apple Silicon wired GPU memory ceiling, and selective graceful background app cleanup.
 - **Native Hardware Sensors (AppleSMC + IOKit):** Reads CPU cores, GPU clusters, memory proximity, power manager die, and NVMe SSD temperatures directly with zero external binaries.
-- **Safe Fan Control & 3-Stage Soft Thermal Guard:**
-  - Works out of the box in **read-only mode** and adapts automatically to fanless MacBook Air models.
-  - Optional one-time `exis-fan-helper` installation enables fixed RPM, sensor-based curves, and custom profiles.
-  - **Soft Thermal Guard:** Ramps fan speed gradually (`+300 RPM` steps) above your chosen threshold (`95°C` / `90°C` / `98°C`), settles at a quiet **2000 RPM equilibrium floor**, and returns to your profile once the workload ends.
-  - **Hard Safety Locks:** Hardware minimum RPM floor, mandatory **100°C** emergency cooling with hysteresis, and automatic restore to **macOS Automatic** on app quit.
+- **Read-Only Hardware Monitoring & Safe Thermal Architecture:**
+  - Works out of the box in **zero-root Read-Only mode** on all Apple Silicon Macs (including fanless MacBook Air models) for live CPU, GPU, memory, power manager, NVMe SSD, and fan RPM telemetry.
+  - **Security Hold on Fan Writes:** Legacy `setuid root` (`4755`) fan helper installation is **disabled** until a notarized Apple Developer ID `SMAppService` LaunchDaemon + XPC service with Team ID verification ships. Existing legacy helper installations can still safely restore fans to macOS Automatic and be uninstalled from the Fan Control tab.
 - **Local AI Awareness & Ollama Tuning:** Detects **Ollama**, **LM Studio**, **llama.cpp**, **Apple MLX**, **Jan**, and **ComfyUI** on `127.0.0.1`, with KV-cache-aware model fit calculation and `LaunchAgent` plist sync.
-- **Native macOS Experience:** Monochrome Retina template menu bar icon, Light/Dark Graphite theme, full **English & Turkish** localization, and macOS shortcuts (`⌘1–6`, `⌘R`, `⌘,`, `⌘W`).
-
-## Real-World Thermal Benchmark
-
-Measured on **Mac mini (Apple M4 · 16 GB)** under sustained heavy GPU/CPU load:
-
-| Cooling State | Peak Chip Temperature | Acoustics |
-| :--- | :---: | :--- |
-| Stock macOS curve (delayed ramp) | ~100°C | Late ramp after thermal soak |
-| EXIS 2000 RPM steady equilibrium | ~80–86°C | Quiet, steady airflow |
+- **Native macOS Experience:** Monochrome Retina template menu bar icon, Light/Dark Graphite theme, full **English & Turkish** localization (auto-detects macOS system language on first launch), keyboard-accessible controls, and macOS shortcuts (`⌘1–6`, `⌘R`, `⌘,`, `⌘W`).
 
 ## Installation
 
-### Option 1: Homebrew (Recommended — No Gatekeeper Prompt)
+### Option 1: Homebrew Cask
 
 ```bash
 brew tap mduhanfindikci/tap
-brew trust mduhanfindikci/tap
 brew install --cask exis
 ```
 
-The Homebrew Cask verifies the release `SHA-256` checksum and clears the macOS quarantine flag automatically during installation.
+The Homebrew Cask verifies the release `SHA-256` checksum against GitHub Releases. Note that macOS Gatekeeper evaluates downloaded bundles according to their Developer ID signature and notarization ticket; Homebrew does **not** bypass macOS Gatekeeper for unsigned/ad-hoc builds.
 
 ### Option 2: Direct Download (`.dmg`)
 
@@ -51,15 +39,17 @@ The Homebrew Cask verifies the release `SHA-256` checksum and clears the macOS q
    ```
 3. Open the `.dmg` and drag **EXIS.app** to **Applications**.
 
-#### First Launch Notice (Unsigned Open-Source Build)
+#### Signing & Notarization Status
 
-EXIS is distributed as a free, ad-hoc signed open-source build without a paid Apple Developer notarization certificate. If macOS displays **"EXIS" Not Opened** after a manual `.dmg` download, do **not** click *Move to Trash*; click **Done**, then allow it using either method:
+`build-exis.sh` supports full Apple **Developer ID Application** inside-out signing, Hardened Runtime (`--options runtime`), `notarytool` notarization, and `stapler` stapling via CI/local environment variables. Until an Apple Developer ID certificate is provisioned in release secrets, builds are ad-hoc signed open-source artifacts and macOS Gatekeeper will warn on first launch — inspect the source code and `SHA256SUMS.txt` / SLSA provenance before allowing via **System Settings → Privacy & Security → Open Anyway**.
 
-- **Terminal (fastest):**
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/EXIS.app
-  ```
-- **System Settings:** Open **System Settings -> Privacy & Security**, scroll to the **Security** section, and click **Open Anyway** next to EXIS.
+## Clean Uninstall
+
+```bash
+./scripts/uninstall-exis.sh
+```
+
+Or remove manually: quit EXIS, delete `/Applications/EXIS.app`, `~/Library/LaunchAgents/com.mduhanfindikci.exis.plist`, and `~/.config/exis`. If you previously installed a legacy fan helper, remove `/Library/Application Support/EXIS/exis-fan-helper` via **Fan Control → Remove Helper** (or see [SECURITY.md](SECURITY.md)).
 
 ## Build from Source
 
@@ -69,9 +59,13 @@ cd exis
 ./build-exis.sh
 ```
 
-## Security, Changelog & Contributing
+## Security, Privacy, Legal & Licenses
 
-- Security architecture & vulnerability reporting: [SECURITY.md](SECURITY.md)
+- Security architecture, privilege model & vulnerability reporting: [SECURITY.md](SECURITY.md)
+- Privacy policy & KVKK disclosure: [PRIVACY.md](PRIVACY.md)
+- Terms of use & hardware risk notice: [TERMS.md](TERMS.md)
+- Third-party open-source licenses (including MPL-2.0): [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+- Hardware compatibility & verification: [COMPATIBILITY.md](COMPATIBILITY.md)
 - Release history: [CHANGELOG.md](CHANGELOG.md)
 - Contributing guidelines: [CONTRIBUTING.md](CONTRIBUTING.md)
 
