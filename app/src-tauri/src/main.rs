@@ -72,6 +72,7 @@ fn main() {
             control_ollama,
             get_ollama_tuning,
             set_ollama_tuning,
+            restore_ollama_plist_backup,
             copy_text,
             open_activity_monitor,
             hide_window,
@@ -471,6 +472,7 @@ mod tests {
             keep_alive: "999h".into(),
             max_loaded_models: "99".into(),
             num_parallel: "-1".into(),
+            has_plist_backup: false,
         };
         let clean = sanitize_ollama_tuning(&dirty);
         assert!(clean.flash_attention);
@@ -840,6 +842,7 @@ mod tests {
             "control_ollama",
             "get_ollama_tuning",
             "set_ollama_tuning",
+            "restore_ollama_plist_backup",
             "copy_text",
             "quit_app",
         ] {
@@ -1094,5 +1097,41 @@ mod tests {
             cmds_rs.contains("is_fan_helper_ready() && !apply_fan_auto_all()"),
             "uninstall_fan_helper_impl must restore fans to Automatic before removal"
         );
+    }
+
+    #[test]
+    fn ollama_plist_backup_preserves_original_and_restores_cleanly() {
+        let dir = std::env::temp_dir().join(format!("exis-plist-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        let plist = dir.join("com.example.ollama.plist");
+        let original = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.example.ollama</string></dict></plist>\n";
+        let modified = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.example.ollama</string><key>Edited</key><true/></dict></plist>\n";
+        fs::write(&plist, original).expect("write original plist");
+
+        // First backup creates .exis-backup with exact original content
+        let backup = backup_ollama_plist_if_missing(&plist).expect("backup should succeed");
+        assert_eq!(fs::read_to_string(&backup).expect("read backup"), original);
+
+        // Mutating plist and calling backup again must NOT overwrite the pristine backup
+        fs::write(&plist, modified).expect("write modified plist");
+        let backup2 = backup_ollama_plist_if_missing(&plist).expect("second backup keeps original");
+        assert_eq!(backup, backup2);
+        assert_eq!(fs::read_to_string(&backup).expect("read backup2"), original);
+
+        // Restoring brings back exact original content and clears the backup file
+        restore_ollama_plist_from_backup(&plist).expect("restore should succeed");
+        assert_eq!(fs::read_to_string(&plist).expect("read restored"), original);
+        assert!(!backup.exists(), "backup file should be removed after successful restore");
+
+        // Symlink target must be rejected fail-closed
+        #[cfg(unix)]
+        {
+            let link = dir.join("symlink.plist");
+            std::os::unix::fs::symlink(&plist, &link).expect("create symlink");
+            assert!(backup_ollama_plist_if_missing(&link).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

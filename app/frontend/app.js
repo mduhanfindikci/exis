@@ -109,10 +109,11 @@ const { invoke } = window.__TAURI__.core;
         lblMaxModels: 'Aynı Anda Yüklü Maks. Model', descMaxModels: '16 GB Mac için 1 önerilir',
         optM1: '1 model', optM2: '2 model', optM3: '3 model',
         lblNumParallel: 'Paralel İstek Sayısı', descNumParallel: 'Tek kullanıcı için 1 en düşük bellek kullanımını verir',
-        btnSaveRestart: 'Kaydet ve Ollama\'yı Yeniden Başlat', btnSaveOnly: 'Sadece Kaydet',
+        btnSaveRestart: 'Kaydet ve Ollama\'yı Yeniden Başlat', btnSaveOnly: 'Sadece Kaydet', btnRestorePlist: 'Geri Al',
         serviceCtrlTitle: 'Ollama Servis Kontrolü', btnStart: 'Başlat', btnRestart: 'Yeniden Başlat', btnStop: 'Durdur',
         envVerifyTitle: 'Aktif Ortam Değişkenleri (Canlı Doğrulama)',
         msgSavedRestarted: 'Kaydedildi ve Ollama yeniden başlatıldı.', msgSavedOnly: 'Ortam değişkenleri kaydedildi.',
+        msgRestoredPlist: 'Ollama plist yedeği geri yüklendi ve servis yeniden başlatıldı.',
         portScannerTitle: 'Canlı Yerel AI Port & Gecikme Tarayıcı', btnScan: 'Tara',
         portOpen: 'Açık · {ms}ms', portClosed: 'Kapalı',
         sysToolsTitle: 'Sistem Araçları', btnActivityMonitor: 'Etkinlik Monitörünü Aç', btnCopyReport: 'Ayrıntılı Raporu Kopyala',
@@ -216,10 +217,11 @@ const { invoke } = window.__TAURI__.core;
         lblMaxModels: 'Max Loaded Models', descMaxModels: '1 is recommended for 16 GB Apple Silicon Macs',
         optM1: '1 model', optM2: '2 models', optM3: '3 models',
         lblNumParallel: 'Parallel Requests', descNumParallel: '1 gives the lowest memory footprint for single-user setups',
-        btnSaveRestart: 'Save & Restart Ollama', btnSaveOnly: 'Save Only',
+        btnSaveRestart: 'Save & Restart Ollama', btnSaveOnly: 'Save Only', btnRestorePlist: 'Restore Backup',
         serviceCtrlTitle: 'Ollama Service Control', btnStart: 'Start', btnRestart: 'Restart', btnStop: 'Stop',
         envVerifyTitle: 'Active Environment Variables (Live Check)',
         msgSavedRestarted: 'Saved and restarted Ollama.', msgSavedOnly: 'Environment variables saved.',
+        msgRestoredPlist: 'Restored Ollama plist from backup and restarted service.',
         portScannerTitle: 'Live Local AI Port & Latency Scanner', btnScan: 'Scan',
         portOpen: 'Open · {ms}ms', portClosed: 'Closed',
         sysToolsTitle: 'System Utilities', btnActivityMonitor: 'Open Activity Monitor', btnCopyReport: 'Copy Full Report',
@@ -1217,16 +1219,21 @@ const { invoke } = window.__TAURI__.core;
       try { await invoke('set_launch_at_login', { enable: val }); }
       catch (e) { console.error(e); }
     }
+    function applyTuningToUI(tCfg) {
+      lastTuning = tCfg;
+      document.getElementById('flashAttn').checked = tCfg.flash_attention;
+      document.getElementById('kvCache').value = tCfg.kv_cache_type;
+      document.getElementById('keepAlive').value = tCfg.keep_alive;
+      document.getElementById('maxModels').value = tCfg.max_loaded_models;
+      document.getElementById('numParallel').value = tCfg.num_parallel;
+      const restoreBtn = document.getElementById('btnRestoreOllamaPlist');
+      if (restoreBtn) restoreBtn.disabled = !tCfg.has_plist_backup;
+      renderEnvVerify(tCfg);
+    }
     async function loadTuning() {
       try {
         const tCfg = await invoke('get_ollama_tuning');
-        lastTuning = tCfg;
-        document.getElementById('flashAttn').checked = tCfg.flash_attention;
-        document.getElementById('kvCache').value = tCfg.kv_cache_type;
-        document.getElementById('keepAlive').value = tCfg.keep_alive;
-        document.getElementById('maxModels').value = tCfg.max_loaded_models;
-        document.getElementById('numParallel').value = tCfg.num_parallel;
-        renderEnvVerify(tCfg);
+        applyTuningToUI(tCfg);
       } catch (e) { console.error(e); }
     }
     function renderEnvVerify(tCfg) {
@@ -1250,10 +1257,21 @@ const { invoke } = window.__TAURI__.core;
           },
           restartOllama: restart
         });
-        lastTuning = tCfg;
-        renderEnvVerify(tCfg);
+        applyTuningToUI(tCfg);
         if (lastSnap) renderSnapshot(lastSnap);
         document.getElementById('tuningMsg').textContent = restart ? t('msgSavedRestarted') : t('msgSavedOnly');
+      } catch (e) {
+        console.error(e);
+        document.getElementById('tuningMsg').textContent = String(e);
+      }
+      setTimeout(() => document.getElementById('tuningMsg').textContent = '', 3500);
+    }
+    async function restoreOllamaBackup() {
+      try {
+        const tCfg = await invoke('restore_ollama_plist_backup', { restartOllama: true });
+        applyTuningToUI(tCfg);
+        if (lastSnap) renderSnapshot(lastSnap);
+        document.getElementById('tuningMsg').textContent = t('msgRestoredPlist');
       } catch (e) {
         console.error(e);
         document.getElementById('tuningMsg').textContent = String(e);
@@ -1390,6 +1408,7 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-64"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
     { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
     { const el = document.querySelector('[data-ev="ev-66"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
+    { const el = document.querySelector('[data-ev="ev-67"]'); if (el) el.addEventListener('click', function(event) { restoreOllamaBackup(); }); }
   }
 
   if (document.readyState === 'loading') {

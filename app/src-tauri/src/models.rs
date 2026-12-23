@@ -135,4 +135,6 @@ pub(crate) struct OllamaTuning {
     pub(crate) keep_alive: String,
     pub(crate) max_loaded_models: String,
     pub(crate) num_parallel: String,
+    #[serde(default)]
+    pub(crate) has_plist_backup: bool,
 }

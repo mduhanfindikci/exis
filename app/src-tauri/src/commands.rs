@@ -323,8 +323,118 @@ pub(crate) async fn get_ollama_tuning() -> Result<OllamaTuning, String> {
         .map_err(|e| format!("Ollama ayarları okunamadı: {e}"))
 }
 
+pub(crate) fn ollama_plist_backup_path(plist: &Path) -> PathBuf {
+    let mut os = plist.as_os_str().to_os_string();
+    os.push(".exis-backup");
+    PathBuf::from(os)
+}
+
+fn has_valid_plist_backup(plist: &Path) -> bool {
+    fs::symlink_metadata(ollama_plist_backup_path(plist))
+        .map(|m| m.file_type().is_file() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+pub(crate) fn backup_ollama_plist_if_missing(plist: &Path) -> Result<PathBuf, String> {
+    let src_meta = fs::symlink_metadata(plist)
+        .map_err(|e| format!("Ollama plist okunamadı: {e}"))?;
+    if src_meta.file_type().is_symlink() || !src_meta.file_type().is_file() {
+        return Err("Güvenlik ihlali: Ollama plist geçerli bir normal dosya değil.".into());
+    }
+
+    let backup = ollama_plist_backup_path(plist);
+    if let Ok(bmeta) = fs::symlink_metadata(&backup) {
+        if bmeta.file_type().is_symlink() || !bmeta.file_type().is_file() {
+            return Err("Güvenlik ihlali: Yedek dosya geçerli bir normal dosya değil.".into());
+        }
+        // Keep the pristine pre-EXIS backup intact across repeated saves
+        return Ok(backup);
+    }
+
+    let data = fs::read(plist).map_err(|e| format!("Ollama plist yedeklenemedi: {e}"))?;
+    let mut tmp_os = backup.as_os_str().to_os_string();
+    tmp_os.push(format!(".tmp.{}", std::process::id()));
+    let tmp = PathBuf::from(tmp_os);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("Yedek geçici dosyası oluşturulamadı: {e}"))?;
+    if let Err(e) = f.write_all(&data).and_then(|_| f.sync_all()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Yedek dosyası yazılamadı: {e}"));
+    }
+    drop(f);
+    fs::rename(&tmp, &backup).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Ollama plist yedeği kaydedilemedi: {e}")
+    })?;
+    Ok(backup)
+}
+
+pub(crate) fn restore_ollama_plist_from_backup(plist: &Path) -> Result<(), String> {
+    let src_meta = fs::symlink_metadata(plist)
+        .map_err(|e| format!("Ollama plist bulunamadı: {e}"))?;
+    if src_meta.file_type().is_symlink() || !src_meta.file_type().is_file() {
+        return Err("Güvenlik ihlali: Hedef Ollama plist normal dosya değil.".into());
+    }
+
+    let backup = ollama_plist_backup_path(plist);
+    let bmeta = fs::symlink_metadata(&backup)
+        .map_err(|_| "Geri yüklenecek Ollama plist yedeği bulunamadı.".to_string())?;
+    if bmeta.file_type().is_symlink() || !bmeta.file_type().is_file() {
+        return Err("Güvenlik ihlali: Yedek dosya normal dosya değil.".into());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let lint_ok = Command::new("/usr/bin/plutil")
+            .args(["-lint", "-s", &backup.to_string_lossy()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !lint_ok {
+            return Err("Yedek plist dosyası bozuk olduğu için geri yükleme iptal edildi.".into());
+        }
+    }
+
+    let data = fs::read(&backup).map_err(|e| format!("Yedek dosyası okunamadı: {e}"))?;
+    let mut tmp_os = plist.as_os_str().to_os_string();
+    tmp_os.push(format!(".restore.tmp.{}", std::process::id()));
+    let tmp = PathBuf::from(tmp_os);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o644);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("Geri yükleme geçici dosyası oluşturulamadı: {e}"))?;
+    if let Err(e) = f.write_all(&data).and_then(|_| f.sync_all()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Geri yükleme dosyası yazılamadı: {e}"));
+    }
+    drop(f);
+    fs::rename(&tmp, plist).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Ollama plist geri yüklenemedi: {e}")
+    })?;
+    let _ = fs::remove_file(&backup);
+    Ok(())
+}
+
 fn get_ollama_tuning_impl() -> OllamaTuning {
     let custom_plist = find_ollama_launch_agent().map(|(_, p)| p);
+    let has_plist_backup = custom_plist
+        .as_deref()
+        .is_some_and(has_valid_plist_backup);
     let read_var = |key: &str| -> String {
         if let Some(ref p) = custom_plist {
             let v = read_plist_env(p, key);
@@ -345,6 +455,7 @@ fn get_ollama_tuning_impl() -> OllamaTuning {
         keep_alive: if ka.is_empty() { "5m".into() } else { ka },
         max_loaded_models: if ml.is_empty() { "1".into() } else { ml },
         num_parallel: if np.is_empty() { "1".into() } else { np },
+        has_plist_backup,
     }
 }
 
@@ -371,6 +482,7 @@ pub(crate) fn sanitize_ollama_tuning(tuning: &OllamaTuning) -> OllamaTuning {
         keep_alive,
         max_loaded_models,
         num_parallel,
+        has_plist_backup: tuning.has_plist_backup,
     }
 }
 
@@ -379,7 +491,7 @@ pub(crate) async fn set_ollama_tuning(
     tuning: OllamaTuning,
     restart_ollama: bool,
 ) -> Result<OllamaTuning, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || -> Result<OllamaTuning, String> {
         let safe = sanitize_ollama_tuning(&tuning);
         let fa_val = if safe.flash_attention { "1" } else { "0" };
         let pairs = [
@@ -389,21 +501,62 @@ pub(crate) async fn set_ollama_tuning(
             ("OLLAMA_MAX_LOADED_MODELS", safe.max_loaded_models.as_str()),
             ("OLLAMA_NUM_PARALLEL", safe.num_parallel.as_str()),
         ];
-        for (k, v) in pairs {
-            let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
-        }
         if let Some((_, plist)) = find_ollama_launch_agent() {
+            // Fail-closed: always create backup before mutating user's Ollama LaunchAgent plist
+            backup_ollama_plist_if_missing(&plist)?;
             for (k, v) in pairs {
                 write_plist_env(&plist, k, v);
             }
         }
+        for (k, v) in pairs {
+            let _ = Command::new("/bin/launchctl").args(["setenv", k, v]).output();
+        }
         if restart_ollama {
             control_ollama_impl("restart");
+            invalidate_installed_models_cache();
         }
-        get_ollama_tuning_impl()
+        Ok(get_ollama_tuning_impl())
     })
     .await
-    .map_err(|e| format!("Ollama ayarları kaydedilemedi: {e}"))
+    .map_err(|e| format!("Ollama ayarları kaydedilemedi: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn restore_ollama_plist_backup(
+    restart_ollama: bool,
+) -> Result<OllamaTuning, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<OllamaTuning, String> {
+        let Some((_, plist)) = find_ollama_launch_agent() else {
+            return Err("Ollama LaunchAgent plist dosyası bulunamadı.".into());
+        };
+        restore_ollama_plist_from_backup(&plist)?;
+
+        // Sync launchctl session env vars with the restored plist
+        for key in [
+            "OLLAMA_FLASH_ATTENTION",
+            "OLLAMA_KV_CACHE_TYPE",
+            "OLLAMA_KEEP_ALIVE",
+            "OLLAMA_MAX_LOADED_MODELS",
+            "OLLAMA_NUM_PARALLEL",
+        ] {
+            let restored_val = read_plist_env(&plist, key);
+            if restored_val.is_empty() {
+                let _ = Command::new("/bin/launchctl").args(["unsetenv", key]).output();
+            } else {
+                let _ = Command::new("/bin/launchctl")
+                    .args(["setenv", key, &restored_val])
+                    .output();
+            }
+        }
+
+        if restart_ollama {
+            control_ollama_impl("restart");
+            invalidate_installed_models_cache();
+        }
+        Ok(get_ollama_tuning_impl())
+    })
+    .await
+    .map_err(|e| format!("Ollama plist geri yüklenemedi: {e}"))?
 }
 
 #[tauri::command]
