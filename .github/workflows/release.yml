@@ -60,12 +60,15 @@ jobs:
           fi
 
       - name: Import Apple Developer ID certificate (when configured in GitHub Secrets)
-        if: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 != '' }}
         env:
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "${APPLE_CERTIFICATE_P12_BASE64:-}" ]; then
+            echo "No APPLE_CERTIFICATE_P12_BASE64 secret configured; skipping Developer ID keychain import."
+            exit 0
+          fi
           KEYCHAIN_PATH="$RUNNER_TEMP/exis-signing.keychain-db"
           KEYCHAIN_PASS="$(uuidgen)"
           CERT_PATH="$RUNNER_TEMP/developer-id.p12"
