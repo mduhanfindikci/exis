@@ -7,6 +7,46 @@ const { invoke } = window.__TAURI__.core;
     let lastReport = '';
     const ramHistory = [];
     let timer = null;
+    let activeTab = 'cockpit';
+
+    const elCache = Object.create(null);
+    const prevText = Object.create(null);
+    const prevHtml = Object.create(null);
+    let chartPoly = null;
+    let chartLine = null;
+    let lastChartPts = '';
+    let prevSensorLayoutKey = '';
+    let sensorValCells = [];
+    let prevSensorVals = [];
+    let prevSensorClasses = [];
+
+    function $(id) {
+      return elCache[id] || (elCache[id] = document.getElementById(id));
+    }
+
+    function setText(id, val) {
+      const s = String(val);
+      if (prevText[id] === s) return;
+      prevText[id] = s;
+      const el = $(id);
+      if (el) el.textContent = s;
+    }
+
+    function setHtml(id, html) {
+      if (prevHtml[id] === html) return;
+      prevHtml[id] = html;
+      const el = $(id);
+      if (el) el.innerHTML = html;
+    }
+
+    function resetDomMemo() {
+      for (const k in prevText) delete prevText[k];
+      for (const k in prevHtml) delete prevHtml[k];
+      prevSensorLayoutKey = '';
+      sensorValCells = [];
+      prevSensorVals = [];
+      prevSensorClasses = [];
+    }
 
     const SENSOR_ICONS = {
       wifi: '<svg class="u-s43 ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>',
@@ -321,17 +361,21 @@ const { invoke } = window.__TAURI__.core;
         const k = el.getAttribute('data-i18n-placeholder');
         el.setAttribute('placeholder', t(k));
       });
+      resetDomMemo();
       renderPresetsUI();
       if (lastSnap) renderSnapshot(lastSnap);
     }
 
     function openTab(name) {
+      if (activeTab === name) return;
+      activeTab = name;
       document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-      const pane = document.getElementById('pane-' + name);
+      const pane = $('pane-' + name);
       if (pane) pane.classList.add('active');
       const btn = document.querySelector(`.nav-btn[data-tab="${name}"]`);
       if (btn) btn.classList.add('active');
+      if (lastSnap) renderActiveTab(lastSnap);
     }
 
     function openPrefTab(name, el) {
@@ -380,14 +424,29 @@ const { invoke } = window.__TAURI__.core;
     }
 
     function drawChart() {
-      const svg = document.getElementById('ramChart');
-      if (ramHistory.length < 2) return;
+      const svg = $('ramChart');
+      if (!svg || ramHistory.length < 2) return;
       const pts = ramHistory.map((v, i) => {
         const x = (i / (ramHistory.length - 1)) * 300;
         const y = 40 - (Math.min(100, Math.max(0, v)) / 100) * 35;
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       }).join(' ');
-      svg.innerHTML = `<polygon points="0,44 ${pts} 300,44" fill="rgba(10,132,255,0.16)" /><polyline points="${pts}" fill="none" stroke="#0a84ff" stroke-width="1.8" />`;
+      if (pts === lastChartPts && chartPoly && chartLine) return;
+      lastChartPts = pts;
+      if (!chartPoly || !chartLine || !svg.contains(chartPoly)) {
+        const ns = 'http://www.w3.org/2000/svg';
+        svg.textContent = '';
+        chartPoly = document.createElementNS(ns, 'polygon');
+        chartPoly.setAttribute('fill', 'rgba(10,132,255,0.16)');
+        chartLine = document.createElementNS(ns, 'polyline');
+        chartLine.setAttribute('fill', 'none');
+        chartLine.setAttribute('stroke', '#0a84ff');
+        chartLine.setAttribute('stroke-width', '1.8');
+        svg.appendChild(chartPoly);
+        svg.appendChild(chartLine);
+      }
+      chartPoly.setAttribute('points', `0,44 ${pts} 300,44`);
+      chartLine.setAttribute('points', pts);
     }
 
     function renderPresetsUI() {
@@ -504,139 +563,236 @@ const { invoke } = window.__TAURI__.core;
       ].join('\n');
     }
 
-    function renderSnapshot(s) {
-      lastSnap = s;
-      const memGb = Math.round(s.total_mem / (1024 ** 3));
-      document.getElementById('chipPill').textContent = `${s.chip_name} · ${memGb} GB`;
+    function sensorTempClass(tempC) {
+      if (tempC >= 85) return 'num temp-hot';
+      if (tempC >= 70) return 'num temp-warm';
+      return 'num temp-norm';
+    }
 
-      document.getElementById('ramPct').textContent = s.ram_pct.toFixed(1) + '%';
-      document.getElementById('ramDetail').textContent = `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`;
-      document.getElementById('ramFreeDetail').textContent = `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`;
-      document.getElementById('swapVal').textContent = fmtBytes(s.used_swap);
-      const gpuUtilEl = document.getElementById('gpuUtilVal');
-      if (gpuUtilEl) gpuUtilEl.textContent = (typeof s.gpu_utilization_pct === 'number' && Number.isFinite(s.gpu_utilization_pct)) ? `${Math.round(s.gpu_utilization_pct)}%` : '—';
-      const gpuMemEl = document.getElementById('gpuUnifiedMemVal');
-      if (gpuMemEl) gpuMemEl.textContent = (typeof s.gpu_unified_mem_bytes === 'number' && Number.isFinite(s.gpu_unified_mem_bytes)) ? fmtBytes(s.gpu_unified_mem_bytes) : '—';
-      const gpuTsEl = document.getElementById('gpuUpdatedVal');
-      if (gpuTsEl) gpuTsEl.textContent = (typeof s.gpu_updated_at_epoch === 'number') ? new Date(s.gpu_updated_at_epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
-      document.getElementById('gpuVal').textContent = s.gpu_limit_gb.toFixed(0) + ' GB';
-      document.getElementById('cpuVal').textContent = Math.round(s.cpu_pct) + '%';
-      document.getElementById('ssdMini').textContent = `${t('ssdFreeLbl')}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`;
-
-      const pLv = pressureLevel(s.mem_pressure);
-      const pb = document.getElementById('pressureBadge');
-      pb.textContent = pressureText(s.mem_pressure);
-      pb.className = 'badge ' + (pLv === 'crit' ? 'b-hot' : pLv === 'warn' ? 'b-warm' : pLv === 'norm' ? 'b-cool' : 'b-norm');
-
-      ramHistory.push(s.ram_pct);
-      if (ramHistory.length > 35) ramHistory.shift();
-      drawChart();
-
-      document.getElementById('bigTemp').textContent = fmtTemp(s.cpu_temp_c);
-      const tb = thermalBadge(s.cpu_temp_c);
-      const tsEl = document.getElementById('tempState');
-      tsEl.textContent = tb.text;
-      tsEl.className = 'temp-state ' + tb.cls;
-      document.getElementById('gpuTempMini').textContent = `GPU: ${fmtTemp(s.gpu_temp_c)}`;
-
-      const hasFans = s.fans.length > 0;
-      document.getElementById('fanlessBanner').style.display = hasFans ? 'none' : 'flex';
-      document.getElementById('fanHelperBanner').style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
-      document.getElementById('btnRemoveHelper').style.display = (hasFans && s.fan_helper_ready) ? 'inline-flex' : 'none';
-      const sb = document.getElementById('fanSafetyBanner');
-      const sbText = document.getElementById('fanSafetyBannerText');
-      const tState = s.fan_thermal_state || (s.fan_safety_override ? 'emergency' : 'normal');
-      if (hasFans && tState !== 'normal') {
-        sb.style.display = 'flex';
-        if (tState === 'sensor_fault') {
-          sb.className = 'banner warn';
-          sbText.textContent = t('bannerSensorFault');
-        } else if (tState === 'helper_error') {
-          sb.className = 'banner warn';
-          sbText.textContent = t('bannerHelperError');
-        } else {
-          sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
-          sbText.innerHTML = tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml');
+    function renderSensorTable(s) {
+      setText('sensorCount', `${s.sensors.length} ${t('sensorsUnit')}`);
+      setText('colTempUnit', `${t('colValue')} ${cfg?.use_fahrenheit ? '°F' : '°C'}`);
+      const tbody = $('sensorBody');
+      if (!tbody) return;
+      if (s.sensors.length === 0) {
+        if (prevSensorLayoutKey !== 'empty|' + langKey()) {
+          prevSensorLayoutKey = 'empty|' + langKey();
+          sensorValCells = [];
+          prevSensorVals = [];
+          prevSensorClasses = [];
+          tbody.innerHTML = `<tr><td colspan="2" class="u-s12 muted">${t('noSensors')}</td></tr>`;
         }
-      } else {
-        sb.style.display = 'none';
+        return;
       }
 
-      const boostBadge = document.getElementById('aiBoostBadge');
-      const asArmed = cfg && cfg.auto_switch_mode && cfg.auto_switch_mode !== 'off';
-      boostBadge.textContent = s.fan_ai_boost_active ? t('boostActive') : (asArmed ? t('boostReady') : t('boostOff'));
-      boostBadge.className = 'badge ' + (s.fan_ai_boost_active ? 'b-cool' : 'b-off');
+      let layoutKey = langKey();
+      for (let i = 0; i < s.sensors.length; i++) {
+        layoutKey += '|' + s.sensors[i].category + '\x1f' + s.sensors[i].name;
+      }
+      if (layoutKey !== prevSensorLayoutKey || sensorValCells.length !== s.sensors.length) {
+        prevSensorLayoutKey = layoutKey;
+        let html = '';
+        let lastCat = '';
+        for (const sn of s.sensors) {
+          if (sn.category !== lastCat) {
+            html += `<tr class="cat-row"><td colspan="2">${esc(displayCategory(sn.category))}</td></tr>`;
+            lastCat = sn.category;
+          }
+          const cls = sensorTempClass(sn.temp_c);
+          const ico = SENSOR_ICONS[sn.icon] || SENSOR_ICONS.cpu;
+          html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="${cls}">${fmtTemp(sn.temp_c)}</td></tr>`;
+        }
+        tbody.innerHTML = html;
+        sensorValCells = Array.from(tbody.querySelectorAll('td.num'));
+        prevSensorVals = s.sensors.map(sn => fmtTemp(sn.temp_c));
+        prevSensorClasses = s.sensors.map(sn => sensorTempClass(sn.temp_c));
+        return;
+      }
+
+      for (let i = 0; i < s.sensors.length; i++) {
+        const sn = s.sensors[i];
+        const cell = sensorValCells[i];
+        if (!cell) continue;
+        const val = fmtTemp(sn.temp_c);
+        if (prevSensorVals[i] !== val) {
+          prevSensorVals[i] = val;
+          cell.textContent = val;
+        }
+        const cls = sensorTempClass(sn.temp_c);
+        if (prevSensorClasses[i] !== cls) {
+          prevSensorClasses[i] = cls;
+          cell.className = cls;
+        }
+      }
+    }
+
+    function renderCockpitTab(s) {
+      setText('ramPct', s.ram_pct.toFixed(1) + '%');
+      setText('ramDetail', `${fmtBytes(s.used_mem)} / ${fmtBytes(s.total_mem)}`);
+      setText('ramFreeDetail', `${t('freeLbl')}: ${fmtBytes(s.avail_mem)}`);
+      setText('swapVal', fmtBytes(s.used_swap));
+      setText(
+        'gpuUtilVal',
+        (typeof s.gpu_utilization_pct === 'number' && Number.isFinite(s.gpu_utilization_pct))
+          ? `${Math.round(s.gpu_utilization_pct)}%`
+          : '—'
+      );
+      setText(
+        'gpuUnifiedMemVal',
+        (typeof s.gpu_unified_mem_bytes === 'number' && Number.isFinite(s.gpu_unified_mem_bytes))
+          ? fmtBytes(s.gpu_unified_mem_bytes)
+          : '—'
+      );
+      setText(
+        'gpuUpdatedVal',
+        (typeof s.gpu_updated_at_epoch === 'number')
+          ? new Date(s.gpu_updated_at_epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          : '—'
+      );
+      setText('gpuVal', s.gpu_limit_gb.toFixed(0) + ' GB');
+      setText('cpuVal', Math.round(s.cpu_pct) + '%');
+      setText('ssdMini', `${t('ssdFreeLbl')}: ${fmtBytes(s.ssd_avail)} / ${fmtBytes(s.ssd_total)}`);
+
+      const pLv = pressureLevel(s.mem_pressure);
+      const pb = $('pressureBadge');
+      if (pb) {
+        setText('pressureBadge', pressureText(s.mem_pressure));
+        const pbCls = 'badge ' + (pLv === 'crit' ? 'b-hot' : pLv === 'warn' ? 'b-warm' : pLv === 'norm' ? 'b-cool' : 'b-norm');
+        if (pb.className !== pbCls) pb.className = pbCls;
+      }
+
+      drawChart();
+
+      setText('bigTemp', fmtTemp(s.cpu_temp_c));
+      const tb = thermalBadge(s.cpu_temp_c);
+      const tsEl = $('tempState');
+      if (tsEl) {
+        setText('tempState', tb.text);
+        const tsCls = 'temp-state ' + tb.cls;
+        if (tsEl.className !== tsCls) tsEl.className = tsCls;
+      }
+      setText('gpuTempMini', `GPU: ${fmtTemp(s.gpu_temp_c)}`);
 
       if (s.fans.length > 0) {
         const f = s.fans[0];
-        document.getElementById('fanName').textContent = f.name;
-        document.getElementById('fanRpm').textContent = `${f.current_rpm} RPM`;
-        document.getElementById('fanRange').textContent = `${f.min_rpm} — ${f.max_rpm} RPM`;
-        document.getElementById('fanEditorRange').textContent = `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`;
-        document.getElementById('fixedRpmSlider').min = f.min_rpm;
-        document.getElementById('fixedRpmSlider').max = f.max_rpm;
-        document.getElementById('fixedRpmNum').min = f.min_rpm;
-        document.getElementById('fixedRpmNum').max = f.max_rpm;
+        setText('fanName', f.name);
+        setText('fanRpm', `${f.current_rpm} RPM`);
+        setText('fanRange', `${f.min_rpm} — ${f.max_rpm} RPM`);
       } else {
-        document.getElementById('fanName').textContent = t('fanlessShort');
-        document.getElementById('fanModeBadge').textContent = t('fanlessBadge');
-        document.getElementById('fanRpm').textContent = '0 RPM';
-        document.getElementById('fanRange').textContent = t('fanlessBadge');
-        document.getElementById('fanEditorRange').textContent = t('fanlessBadge');
+        setText('fanName', t('fanlessShort'));
+        setText('fanModeBadge', t('fanlessBadge'));
+        setText('fanRpm', '0 RPM');
+        setText('fanRange', t('fanlessBadge'));
       }
 
-      document.getElementById('unloadBtn').disabled = s.ollama_loaded.length === 0;
+      const unloadBtn = $('unloadBtn');
+      if (unloadBtn) unloadBtn.disabled = s.ollama_loaded.length === 0;
       const cleanTotal = s.cleanable_apps.reduce((a, b) => a + b.mem_bytes, 0) + s.ollama_loaded.reduce((a, b) => a + b.size, 0);
-      document.getElementById('cleanMemBtn').disabled = s.cleanable_apps.length === 0 && s.ollama_loaded.length === 0;
-      document.getElementById('cleanMemBtn').textContent = cleanTotal > 0
-        ? `${t('btnCleanMem')} (~${fmtBytes(cleanTotal)})`
-        : t('btnCleanMem');
+      const cleanBtn = $('cleanMemBtn');
+      if (cleanBtn) cleanBtn.disabled = s.cleanable_apps.length === 0 && s.ollama_loaded.length === 0;
+      setText(
+        'cleanMemBtn',
+        cleanTotal > 0 ? `${t('btnCleanMem')} (~${fmtBytes(cleanTotal)})` : t('btnCleanMem')
+      );
 
-      document.getElementById('enginesList').innerHTML = s.engines.length
-        ? s.engines.map(e => `<div class="row"><strong>${esc(e.name)}</strong><span class="badge ${e.active_workload ? 'b-cool' : 'b-norm'}">${esc(e.detail)}</span></div>`).join('')
-        : `<div class="muted">${t('noEngines')}</div>`;
+      setHtml(
+        'enginesList',
+        s.engines.length
+          ? s.engines.map(e => `<div class="row"><strong>${esc(e.name)}</strong><span class="badge ${e.active_workload ? 'b-cool' : 'b-norm'}">${esc(e.detail)}</span></div>`).join('')
+          : `<div class="muted">${t('noEngines')}</div>`
+      );
 
-      document.getElementById('cleanPreviewNote').textContent = cfg?.hide_system_procs ? t('sysHidden') : t('sysAll');
-      document.getElementById('topAppsList').innerHTML = s.top_procs.map((p, i) => `
+      setText('cleanPreviewNote', cfg?.hide_system_procs ? t('sysHidden') : t('sysAll'));
+      setHtml(
+        'topAppsList',
+        s.top_procs.map((p, i) => `
         <div class="row">
           <span>${i + 1}. ${esc(p.name)}</span>
           <div class="u-s50">
             <strong>${fmtBytes(p.mem_bytes)}</strong>
             ${p.can_close ? `<button class="btn btn-sm" data-action="close-app" data-arg="${esc(p.name)}">${t('btnQuit')}</button>` : ''}
           </div>
-        </div>`).join('');
+        </div>`).join('')
+      );
 
-      document.getElementById('sensorCount').textContent = `${s.sensors.length} ${t('sensorsUnit')}`;
-      document.getElementById('colTempUnit').textContent = `${t('colValue')} ${cfg?.use_fahrenheit ? '°F' : '°C'}`;
-      let html = '';
-      let lastCat = '';
-      for (const sn of s.sensors) {
-        if (sn.category !== lastCat) {
-          html += `<tr class="cat-row"><td colspan="2">${esc(displayCategory(sn.category))}</td></tr>`;
-          lastCat = sn.category;
+      renderSensorTable(s);
+    }
+
+    function renderFanTab(s) {
+      const hasFans = s.fans.length > 0;
+      const fanlessEl = $('fanlessBanner');
+      if (fanlessEl) fanlessEl.style.display = hasFans ? 'none' : 'flex';
+      const helperEl = $('fanHelperBanner');
+      if (helperEl) helperEl.style.display = (hasFans && !s.fan_helper_ready) ? 'flex' : 'none';
+      const removeEl = $('btnRemoveHelper');
+      if (removeEl) removeEl.style.display = (hasFans && s.fan_helper_ready) ? 'inline-flex' : 'none';
+
+      const sb = $('fanSafetyBanner');
+      const sbText = $('fanSafetyBannerText');
+      const tState = s.fan_thermal_state || (s.fan_safety_override ? 'emergency' : 'normal');
+      if (sb && sbText) {
+        if (hasFans && tState !== 'normal') {
+          sb.style.display = 'flex';
+          if (tState === 'sensor_fault') {
+            sb.className = 'banner warn';
+            setText('fanSafetyBannerText', t('bannerSensorFault'));
+          } else if (tState === 'helper_error') {
+            sb.className = 'banner warn';
+            setText('fanSafetyBannerText', t('bannerHelperError'));
+          } else {
+            sb.className = 'banner ' + (tState === 'emergency' ? 'warn' : tState === 'ramping' ? 'amber' : 'info');
+            setHtml(
+              'fanSafetyBannerText',
+              tState === 'emergency' ? t('bannerEmergencyHtml') : tState === 'ramping' ? t('bannerRampingHtml') : t('bannerHoldingHtml')
+            );
+          }
+        } else {
+          sb.style.display = 'none';
         }
-        const col = sn.temp_c >= 85 ? 'var(--red)' : sn.temp_c >= 70 ? 'var(--yellow)' : 'var(--text)';
-        const ico = SENSOR_ICONS[sn.icon] || SENSOR_ICONS.cpu;
-        html += `<tr><td><div class="sensor-name">${ico}<span>${esc(sn.name)}</span></div></td><td class="num" data-dyn-style="color:${col}">${fmtTemp(sn.temp_c)}</td></tr>`;
       }
-      document.getElementById('sensorBody').innerHTML = html || `<tr><td colspan="2" class="u-s12 muted">${t('noSensors')}</td></tr>`;
 
-      const sel = document.getElementById('sensorTargetSelect');
-      const prevVal = sel.value || (cfg?.presets.find(p => p.id === cfg.active_preset_id)?.sensor_name) || 'CPU Core Average';
-      if (s.sensors.length > 0 && sel.options.length !== s.sensors.length) {
+      const boostBadge = $('aiBoostBadge');
+      if (boostBadge) {
+        const asArmed = cfg && cfg.auto_switch_mode && cfg.auto_switch_mode !== 'off';
+        setText('aiBoostBadge', s.fan_ai_boost_active ? t('boostActive') : (asArmed ? t('boostReady') : t('boostOff')));
+        const bCls = 'badge ' + (s.fan_ai_boost_active ? 'b-cool' : 'b-off');
+        if (boostBadge.className !== bCls) boostBadge.className = bCls;
+      }
+
+      if (s.fans.length > 0) {
+        const f = s.fans[0];
+        setText('fanEditorRange', `${f.min_rpm} — ${f.current_rpm} — ${f.max_rpm} RPM`);
+        const slider = $('fixedRpmSlider');
+        const num = $('fixedRpmNum');
+        if (slider && Number(slider.min) !== f.min_rpm) slider.min = f.min_rpm;
+        if (slider && Number(slider.max) !== f.max_rpm) slider.max = f.max_rpm;
+        if (num && Number(num.min) !== f.min_rpm) num.min = f.min_rpm;
+        if (num && Number(num.max) !== f.max_rpm) num.max = f.max_rpm;
+      } else {
+        setText('fanEditorRange', t('fanlessBadge'));
+      }
+
+      const sel = $('sensorTargetSelect');
+      if (sel && s.sensors.length > 0 && sel.options.length !== s.sensors.length) {
+        const prevVal = sel.value || (cfg?.presets.find(p => p.id === cfg.active_preset_id)?.sensor_name) || 'CPU Core Average';
         sel.innerHTML = s.sensors.map(sn => `<option value="${esc(sn.name)}">${esc(sn.name)}</option>`).join('');
         sel.value = prevVal;
       }
+    }
 
+    function renderModelsTab(s) {
       const loadedBytes = s.ollama_loaded.reduce((a, b) => a + b.size, 0);
       const freeGb = (s.avail_mem + loadedBytes) / (1024 ** 3);
       const kvp = kvProfile();
-      const effEl = document.getElementById('effFreeBadge');
-      effEl.textContent = `${t('availLbl')}: ${freeGb.toFixed(1)} GB (${kvp.kv})`;
-      effEl.title = t('fitTooltip', { kv: kvp.kv, mult: kvp.mult.toFixed(2) });
+      const effEl = $('effFreeBadge');
+      if (effEl) {
+        setText('effFreeBadge', `${t('availLbl')}: ${freeGb.toFixed(1)} GB (${kvp.kv})`);
+        const tip = t('fitTooltip', { kv: kvp.kv, mult: kvp.mult.toFixed(2) });
+        if (effEl.title !== tip) effEl.title = tip;
+      }
 
       const tiers = [['3B–4B (Q4 ~2.8 GB)', 2.8], ['7B–8B (Q4 ~5.5 GB)', 5.5], ['12B–14B (Q4 ~9.0 GB)', 9.0], ['24B–32B (Q4 ~19 GB)', 19.0]];
-      document.getElementById('tierList').innerHTML = tiers.map(([l, r]) => `<div class="row"><span>${l}</span>${fitBadge(freeGb, r)}</div>`).join('');
+      setHtml('tierList', tiers.map(([l, r]) => `<div class="row"><span>${l}</span>${fitBadge(freeGb, r)}</div>`).join(''));
       const catalog = [
         ['Llama 3.2 3B / Qwen 2.5 3B', '2.2 GB', 2.6],
         ['Phi-4 Mini / Gemma 3 4B', '3.1 GB', 3.6],
@@ -645,28 +801,73 @@ const { invoke } = window.__TAURI__.core;
         ['Gemma 3/4 12B / Qwen 14B', '8.2 GB', 9.0],
         ['Mistral Small 24B / Qwen 32B', '17.5 GB', 19.5]
       ];
-      document.getElementById('catalogList').innerHTML = catalog.map(([name, sz, need]) =>
-        `<div class="row"><div><strong>${name}</strong> <span class="muted">(${sz})</span></div>${fitBadge(freeGb, need)}</div>`
-      ).join('');
-      document.getElementById('installedList').innerHTML = s.installed_models.length
-        ? s.installed_models.map(m => {
-            const needGb = (m.size / (1024 ** 3)) * kvp.mult;
-            return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div class="row-actions">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" data-action="copy-ollama" data-arg="${esc(m.name)}">${t('btnCmd')}</button></div></div>`;
-          }).join('')
-        : `<div class="muted">${t('noInstalledModels')}</div>`;
+      setHtml(
+        'catalogList',
+        catalog.map(([name, sz, need]) =>
+          `<div class="row"><div><strong>${name}</strong> <span class="muted">(${sz})</span></div>${fitBadge(freeGb, need)}</div>`
+        ).join('')
+      );
+      setHtml(
+        'installedList',
+        s.installed_models.length
+          ? s.installed_models.map(m => {
+              const needGb = (m.size / (1024 ** 3)) * kvp.mult;
+              return `<div class="row"><div><strong>${esc(m.name)}</strong> <span class="muted">(${fmtBytes(m.size)})</span></div><div class="row-actions">${fitBadge(freeGb, needGb)}<button class="btn btn-sm" data-action="copy-ollama" data-arg="${esc(m.name)}">${t('btnCmd')}</button></div></div>`;
+            }).join('')
+          : `<div class="muted">${t('noInstalledModels')}</div>`
+      );
+    }
 
-      document.getElementById('portList').innerHTML = s.ports.map(p =>
-        `<div class="row"><span><strong>${esc(p.name)}</strong> <span class="muted">(:${p.port})</span></span><span class="badge ${p.open ? 'b-cool' : 'b-off'}">${p.open ? t('portOpen', { ms: p.latency_ms }) : t('portClosed')}</span></div>`
-      ).join('');
+    function renderDebugTab(s) {
+      setHtml(
+        'portList',
+        s.ports.map(p =>
+          `<div class="row"><span><strong>${esc(p.name)}</strong> <span class="muted">(:${p.port})</span></span><span class="badge ${p.open ? 'b-cool' : 'b-off'}">${p.open ? t('portOpen', { ms: p.latency_ms }) : t('portClosed')}</span></div>`
+        ).join('')
+      );
       lastReport = buildDetailedReport(s);
-      document.getElementById('debugReport').textContent = lastReport;
-      const rh = document.getElementById('reportHealth');
-      if (pLv === 'crit' || (s.cpu_temp_c && s.cpu_temp_c >= 85)) { rh.textContent = t('healthCrit'); rh.className = 'badge b-hot'; }
-      else if (pLv === 'warn' || (s.cpu_temp_c && s.cpu_temp_c >= 70)) { rh.textContent = t('healthWarn'); rh.className = 'badge b-warm'; }
-      else { rh.textContent = t('healthOk'); rh.className = 'badge b-cool'; }
+      setText('debugReport', lastReport);
+      const pLv = pressureLevel(s.mem_pressure);
+      const rh = $('reportHealth');
+      if (rh) {
+        if (pLv === 'crit' || (s.cpu_temp_c && s.cpu_temp_c >= 85)) {
+          setText('reportHealth', t('healthCrit'));
+          if (rh.className !== 'badge b-hot') rh.className = 'badge b-hot';
+        } else if (pLv === 'warn' || (s.cpu_temp_c && s.cpu_temp_c >= 70)) {
+          setText('reportHealth', t('healthWarn'));
+          if (rh.className !== 'badge b-warm') rh.className = 'badge b-warm';
+        } else {
+          setText('reportHealth', t('healthOk'));
+          if (rh.className !== 'badge b-cool') rh.className = 'badge b-cool';
+        }
+      }
+    }
 
-      document.getElementById('pAutoStart').checked = s.launch_at_login;
-      document.getElementById('liveStatus').textContent = `${t('liveLbl')} · ${cfg?.refresh_secs || 3}s · ${new Date().toLocaleTimeString()}`;
+    function renderPrefsTab(s) {
+      const autoStart = $('pAutoStart');
+      if (autoStart && autoStart.checked !== s.launch_at_login) {
+        autoStart.checked = s.launch_at_login;
+      }
+    }
+
+    function renderActiveTab(s) {
+      if (activeTab === 'cockpit') renderCockpitTab(s);
+      else if (activeTab === 'fan') renderFanTab(s);
+      else if (activeTab === 'models') renderModelsTab(s);
+      else if (activeTab === 'debug') renderDebugTab(s);
+      else if (activeTab === 'prefs') renderPrefsTab(s);
+    }
+
+    function renderSnapshot(s) {
+      lastSnap = s;
+      const memGb = Math.round(s.total_mem / (1024 ** 3));
+      setText('chipPill', `${s.chip_name} · ${memGb} GB`);
+
+      ramHistory.push(s.ram_pct);
+      if (ramHistory.length > 35) ramHistory.shift();
+
+      renderActiveTab(s);
+      setText('liveStatus', `${t('liveLbl')} · ${cfg?.refresh_secs || 3}s · ${new Date().toLocaleTimeString()}`);
     }
 
     // ---- HIG CONFIRMATION FLOWS ----
@@ -731,28 +932,28 @@ const { invoke } = window.__TAURI__.core;
 
     // ---- ACTIONS ----
     let refreshInFlight = false;
-    async function refreshAll() {
+    async function refreshAll(force = false) {
       if (refreshInFlight) return;
       refreshInFlight = true;
-      try { renderSnapshot(await invoke('get_snapshot')); }
+      try { renderSnapshot(await invoke('get_snapshot', { force: Boolean(force) })); }
       catch (e) { console.error(e); }
       finally { refreshInFlight = false; }
     }
     function restartTimer() {
       if (timer) clearInterval(timer);
       timer = setInterval(() => {
-        if (!document.hidden) refreshAll();
+        if (!document.hidden) refreshAll(false);
       }, Math.max(2, cfg?.refresh_secs || 3) * 1000);
     }
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) refreshAll();
+      if (!document.hidden) refreshAll(false);
     });
     async function closeOneApp(name) {
-      try { await invoke('quit_single_app', { appName: name }); await refreshAll(); }
+      try { await invoke('quit_single_app', { appName: name }); await refreshAll(true); }
       catch (e) { console.error(e); }
     }
     async function unloadOllama() {
-      try { await invoke('unload_ollama'); await refreshAll(); }
+      try { await invoke('unload_ollama'); await refreshAll(true); }
       catch (e) { console.error(e); }
     }
 
@@ -1029,6 +1230,7 @@ const { invoke } = window.__TAURI__.core;
     }
     async function copyFullReport() {
       try {
+        if (lastSnap) lastReport = buildDetailedReport(lastSnap);
         await invoke('copy_text', { text: lastReport });
         document.getElementById('copyMsg').textContent = t('msgCopiedReport');
       } catch (e) {
@@ -1048,17 +1250,17 @@ const { invoke } = window.__TAURI__.core;
       const tabs = ['cockpit', 'fan', 'models', 'tuning', 'debug', 'prefs'];
       if (e.key === ',') { e.preventDefault(); openTab('prefs'); }
       else if (e.key.toLowerCase() === 'w') { e.preventDefault(); invoke('hide_window').catch(console.error); }
-      else if (e.key.toLowerCase() === 'r') { e.preventDefault(); refreshAll(); }
+      else if (e.key.toLowerCase() === 'r') { e.preventDefault(); refreshAll(true); }
       else if (e.key >= '1' && e.key <= '6') { e.preventDefault(); openTab(tabs[Number(e.key) - 1]); }
     });
 
     listen('open-tab', (e) => openTab(e.payload));
-    listen('force-refresh', async () => { await loadPrefs(); await refreshAll(); });
+    listen('force-refresh', async () => { await loadPrefs(); await refreshAll(true); });
 
     (async () => {
       await loadPrefs();
       await loadTuning();
-      await refreshAll();
+      await refreshAll(true);
     })();
 
 document.addEventListener('click', (e) => {
@@ -1080,24 +1282,6 @@ document.addEventListener('click', (e) => {
 
 // === EXIS CSP-STRICT DOM BINDINGS ===
 (function initStrictDomBindings() {
-  function applyDynamicStyles(root) {
-    if (!root || !root.querySelectorAll) return;
-    const nodes = root.matches && root.matches('[data-dyn-style]') ? [root] : [];
-    root.querySelectorAll('[data-dyn-style]').forEach((n) => nodes.push(n));
-    for (const el of nodes) {
-      const raw = el.getAttribute('data-dyn-style') || '';
-      el.removeAttribute('data-dyn-style');
-      for (const part of raw.split(';')) {
-        const idx = part.indexOf(':');
-        if (idx > 0) {
-          const prop = part.slice(0, idx).trim();
-          const val = part.slice(idx + 1).trim();
-          if (prop && val) el.style.setProperty(prop, val);
-        }
-      }
-    }
-  }
-
   function bindAll() {
     { const el = document.querySelector('[data-ev="ev-1"]'); if (el) el.addEventListener('click', function(event) { openTab('cockpit'); }); }
     { const el = document.querySelector('[data-ev="ev-2"]'); if (el) el.addEventListener('click', function(event) { openTab('fan'); }); }
@@ -1130,13 +1314,13 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-29"]'); if (el) el.addEventListener('click', function(event) { setThermalGuardMode('late'); }); }
     { const el = document.querySelector('[data-ev="ev-30"]'); if (el) el.addEventListener('click', function(event) { resetFanDefaults(); }); }
     { const el = document.querySelector('[data-ev="ev-31"]'); if (el) el.addEventListener('click', function(event) { disableFanHelper(); }); }
-    { const el = document.querySelector('[data-ev="ev-32"]'); if (el) el.addEventListener('click', function(event) { refreshAll(); }); }
+    { const el = document.querySelector('[data-ev="ev-32"]'); if (el) el.addEventListener('click', function(event) { refreshAll(true); }); }
     { const el = document.querySelector('[data-ev="ev-33"]'); if (el) el.addEventListener('click', function(event) { saveTuning(true); }); }
     { const el = document.querySelector('[data-ev="ev-34"]'); if (el) el.addEventListener('click', function(event) { saveTuning(false); }); }
     { const el = document.querySelector('[data-ev="ev-35"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('start'); }); }
     { const el = document.querySelector('[data-ev="ev-36"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('restart'); }); }
     { const el = document.querySelector('[data-ev="ev-37"]'); if (el) el.addEventListener('click', function(event) { ctrlOllama('stop'); }); }
-    { const el = document.querySelector('[data-ev="ev-38"]'); if (el) el.addEventListener('click', function(event) { refreshAll(); }); }
+    { const el = document.querySelector('[data-ev="ev-38"]'); if (el) el.addEventListener('click', function(event) { refreshAll(true); }); }
     { const el = document.querySelector('[data-ev="ev-39"]'); if (el) el.addEventListener('click', function(event) { invoke('open_activity_monitor').catch(console.error); }); }
     { const el = document.querySelector('[data-ev="ev-40"]'); if (el) el.addEventListener('click', function(event) { copyFullReport(); }); }
     { const el = document.querySelector('[data-ev="ev-41"]'); if (el) el.addEventListener('click', function(event) { openPrefTab('genel', this); }); }
@@ -1164,16 +1348,6 @@ document.addEventListener('click', (e) => {
     { const el = document.querySelector('[data-ev="ev-63"]'); if (el) el.addEventListener('keydown', function(event) { if(event.key==='Enter')confirmSavePreset(); }); }
     { const el = document.querySelector('[data-ev="ev-64"]'); if (el) el.addEventListener('click', function(event) { closeModals(); }); }
     { const el = document.querySelector('[data-ev="ev-65"]'); if (el) el.addEventListener('click', function(event) { confirmSavePreset(); }); }
-    applyDynamicStyles(document);
-    if (document.body) {
-      new MutationObserver((muts) => {
-        for (const m of muts) {
-          for (const n of m.addedNodes) {
-            if (n.nodeType === 1) applyDynamicStyles(n);
-          }
-        }
-      }).observe(document.body, { childList: true, subtree: true });
-    }
   }
 
   if (document.readyState === 'loading') {

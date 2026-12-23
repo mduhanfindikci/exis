@@ -22,7 +22,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, System};
@@ -34,8 +35,10 @@ const HELPER_INSTALL_PATH: &str = "/Library/Application Support/EXIS/exis-fan-he
 
 struct AppState {
     config: Mutex<AppConfig>,
-    safety_override: Mutex<bool>,
-    ai_boost_active: Mutex<bool>,
+    safety_override: AtomicBool,
+    ai_boost_active: AtomicBool,
+    thermal_phase: AtomicU8,
+    ai_active: Arc<AtomicBool>,
     thermal_guard: Mutex<ThermalGuardState>,
 }
 
@@ -43,12 +46,16 @@ struct AppState {
 
 fn main() {
     let initial_cfg = AppConfig::load();
+    let shared_ai_active = Arc::new(AtomicBool::new(false));
+    let state_ai_active = Arc::clone(&shared_ai_active);
 
     tauri::Builder::default()
         .manage(AppState {
             config: Mutex::new(initial_cfg.clone()),
-            safety_override: Mutex::new(false),
-            ai_boost_active: Mutex::new(false),
+            safety_override: AtomicBool::new(false),
+            ai_boost_active: AtomicBool::new(false),
+            thermal_phase: AtomicU8::new(ThermalPhase::Normal.to_u8()),
+            ai_active: state_ai_active,
             thermal_guard: Mutex::new(ThermalGuardState::default()),
         })
         .invoke_handler(tauri::generate_handler![
@@ -133,11 +140,17 @@ fn main() {
                         };
                         let handle = app.clone();
                         thread::spawn(move || {
-                            let s = mac_hw::read_temp_sensors();
-                            let f = mac_hw::read_fans();
+                            let (s, f) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
                             let st = handle.state::<AppState>();
-                            let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                            let _ = apply_fan_preset_tick(&cfg, &s, &f, false, false, &mut guard);
+                            let has_ai = st.ai_active.load(Ordering::Relaxed);
+                            let (safety, boost, phase) = {
+                                let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
+                                let (safety, boost) = apply_fan_preset_tick(&cfg, &s, &f, has_ai, false, &mut guard);
+                                (safety, boost, guard.phase)
+                            };
+                            st.safety_override.store(safety, Ordering::Relaxed);
+                            st.ai_boost_active.store(boost, Ordering::Relaxed);
+                            st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
                         });
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.emit("force-refresh", ());
@@ -183,8 +196,11 @@ fn main() {
                             open_activity_monitor();
                         }
                         "quit" => {
-                            apply_fan_auto_all();
-                            app.exit(0);
+                            let handle = app.clone();
+                            thread::spawn(move || {
+                                let _ = apply_fan_auto_all();
+                                handle.exit(0);
+                            });
                         }
                         _ => {}
                     }
@@ -220,12 +236,11 @@ fn main() {
             }
 
             // Independent Thermal Safety Controller (1s monotonic) decoupled from UI refresh & AI network I/O
-            let shared_ai_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let shared_high_stress = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let shared_high_stress = Arc::new(AtomicBool::new(false));
 
             let thermal_handle = app.handle().clone();
-            let thermal_ai_flag = std::sync::Arc::clone(&shared_ai_active);
-            let thermal_stress_flag = std::sync::Arc::clone(&shared_high_stress);
+            let thermal_ai_flag = Arc::clone(&shared_ai_active);
+            let thermal_stress_flag = Arc::clone(&shared_high_stress);
             thread::spawn(move || {
                 let interval = Duration::from_secs(1);
                 loop {
@@ -236,29 +251,28 @@ fn main() {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .clone();
-                    let sensors = mac_hw::read_temp_sensors();
-                    let fans = mac_hw::read_fans();
-                    let has_active_ai =
-                        thermal_ai_flag.load(std::sync::atomic::Ordering::Relaxed);
-                    let high_stress =
-                        thermal_stress_flag.load(std::sync::atomic::Ordering::Relaxed);
+                    let (sensors, fans) = mac_hw::refresh_and_cache_hw();
+                    let has_active_ai = thermal_ai_flag.load(Ordering::Relaxed);
+                    let high_stress = thermal_stress_flag.load(Ordering::Relaxed);
 
-                    let (safety, boost) = {
+                    let (safety, boost, phase) = {
                         let st = thermal_handle.state::<AppState>();
                         let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-                        apply_fan_preset_tick(
+                        let (safety, boost) = apply_fan_preset_tick(
                             &cfg,
                             &sensors,
                             &fans,
                             has_active_ai,
                             high_stress,
                             &mut guard,
-                        )
+                        );
+                        (safety, boost, guard.phase)
                     };
                     {
                         let st = thermal_handle.state::<AppState>();
-                        *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
-                        *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
+                        st.safety_override.store(safety, Ordering::Relaxed);
+                        st.ai_boost_active.store(boost, Ordering::Relaxed);
+                        st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
                     }
                     send_fan_watchdog_heartbeat();
 
@@ -273,8 +287,10 @@ fn main() {
 
             // Background System / AI Telemetry & Menu Bar Tray Updater
             let handle = app.handle().clone();
+            let tray_ai_flag = Arc::clone(&shared_ai_active);
             thread::spawn(move || {
                 let mut sys = System::new().ok();
+                let mut last_title: Option<String> = None;
                 loop {
                     if sys.is_none() {
                         sys = System::new().ok();
@@ -299,22 +315,21 @@ fn main() {
                     } else {
                         (0.0, false)
                     };
-                    shared_high_stress.store(high_stress, std::sync::atomic::Ordering::Relaxed);
+                    shared_high_stress.store(high_stress, Ordering::Relaxed);
 
-                    let loaded_count = fetch_ollama_loaded().map(|m| m.len()).unwrap_or(0);
-                    let lm_active = fetch_lm_studio_models()
-                        .map(|m| !m.is_empty())
-                        .unwrap_or(false);
-                    let other_ai_port = probe_port("llama.cpp", 8080).open
-                        || probe_port("MLX", 8000).open
-                        || probe_port("ComfyUI", 8188).open;
-                    shared_ai_active.store(
+                    let need_ai_probe = cfg.bar_show_ai || cfg.auto_switch_mode == "ai";
+                    let (loaded_count, lm_active, other_ai_port) = if need_ai_probe {
+                        probe_active_ai_summary()
+                    } else {
+                        (0, false, false)
+                    };
+                    tray_ai_flag.store(
                         loaded_count > 0 || lm_active || other_ai_port,
-                        std::sync::atomic::Ordering::Relaxed,
+                        Ordering::Relaxed,
                     );
 
-                    let sensors = mac_hw::read_temp_sensors();
-                    let fans = mac_hw::read_fans();
+                    // Reuse <2s fresh hardware reading from the 1s thermal thread (zero extra SMC/IOHID IPC)
+                    let (sensors, fans) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
                     let cpu_temp = sensors
                         .iter()
                         .find(|s| s.name == "CPU Core Average")
@@ -329,8 +344,11 @@ fn main() {
                         fan_rpm,
                         loaded_count + usize::from(lm_active),
                     );
-                    if let Some(tray) = handle.tray_by_id("main-tray") {
-                        let _ = tray.set_title(Some(&title));
+                    if last_title.as_deref() != Some(title.as_str()) {
+                        if let Some(tray) = handle.tray_by_id("main-tray") {
+                            let _ = tray.set_title(Some(&title));
+                        }
+                        last_title = Some(title);
                     }
                     thread::sleep(Duration::from_secs(cfg.refresh_secs.max(2)));
                 }
@@ -835,5 +853,33 @@ mod tests {
                 "blocking command `{fn_name}` must remain async to prevent macOS UI thread freezes"
             );
         }
+    }
+
+    #[test]
+    fn snapshot_avoids_full_sysinfo_refresh_and_gpu_walk() {
+        let sys_rs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/system.rs"))
+            .expect("failed to read system.rs");
+        assert!(
+            !sys_rs.contains(".refresh_all(") && !sys_rs.contains("System::new_all("),
+            "system.rs must use targeted sysinfo refresh to avoid 5s macOS IORegistry GPU walks"
+        );
+        let cargo_toml = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .expect("failed to read Cargo.toml");
+        assert!(
+            cargo_toml.contains("default-features = false") && !cargo_toml.contains("\"gpu\""),
+            "sysinfo must keep default-features = false and exclude the unused `gpu` feature"
+        );
+    }
+
+    #[test]
+    fn frontend_avoids_global_mutation_observer_and_dyn_style() {
+        let app_js = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/app.js"),
+        )
+        .expect("failed to read app.js");
+        assert!(
+            !app_js.contains("MutationObserver") && !app_js.contains("data-dyn-style"),
+            "app.js should use static CSS classes instead of a document-wide MutationObserver"
+        );
     }
 }

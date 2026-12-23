@@ -2,7 +2,7 @@ use super::*;
 
 // ==================== PERSISTENT CONFIG & FAN PRESETS ====================
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub(crate) struct FanPreset {
     pub(crate) id: String,
     pub(crate) name: String,

@@ -384,3 +384,6 @@
 .u-s49 { display:flex; gap:6px; align-items:center; }
 .u-s50 { display:flex; align-items:center; gap:8px; }
 .u-s51 { cursor:pointer; }
+.temp-hot { color: var(--red); }
+.temp-warm { color: var(--yellow); }
+.temp-norm { color: var(--text); }

@@ -6,7 +6,8 @@ mod inner {
     use std::ffi::{c_char, c_void, CStr};
     use std::process::Command;
     use std::ptr::null;
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     #[repr(C)]
     struct CfOpaque {
@@ -126,6 +127,30 @@ mod inner {
         }
     }
 
+    unsafe fn smc_read_with_size(conn: u32, key: &[u8; 4], data_size: u32) -> Option<[u8; 32]> {
+        let mut input = SmcKeyData::default();
+        let mut output = SmcKeyData::default();
+        let size = std::mem::size_of::<SmcKeyData>();
+        let mut out_size = size;
+
+        input.key = fourcc(key);
+        input.key_info.data_size = data_size;
+        input.data8 = 5; // kSMCReadKey
+        if IOConnectCallStructMethod(
+            conn,
+            2,
+            &input as *const _ as *const c_void,
+            size,
+            &mut output as *mut _ as *mut c_void,
+            &mut out_size,
+        ) != 0
+            || output.result != 0
+        {
+            return None;
+        }
+        Some(output.bytes)
+    }
+
     unsafe fn smc_read(conn: u32, key: &[u8; 4]) -> Option<([u8; 32], u32, u32)> {
         let mut input = SmcKeyData::default();
         let mut output = SmcKeyData::default();
@@ -142,15 +167,8 @@ mod inner {
         let data_size = output.key_info.data_size;
         let data_type = output.key_info.data_type;
 
-        input.key_info.data_size = data_size;
-        input.data8 = 5; // kSMCReadKey
-        out_size = size;
-        if IOConnectCallStructMethod(conn, 2, &input as *const _ as *const c_void, size, &mut output as *mut _ as *mut c_void, &mut out_size) != 0
-            || output.result != 0
-        {
-            return None;
-        }
-        Some((output.bytes, data_size, data_type))
+        let bytes = smc_read_with_size(conn, key, data_size)?;
+        Some((bytes, data_size, data_type))
     }
 
     unsafe fn smc_key_at_index(conn: u32, index: u32) -> Option<[u8; 4]> {
@@ -216,9 +234,42 @@ mod inner {
         })
     }
 
-    // Discover valid SMC temperature keys once and cache them for zero overhead
-    fn cached_smc_temp_keys() -> &'static Vec<[u8; 4]> {
-        static KEYS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
+    #[derive(Clone, Copy)]
+    enum TempBucket {
+        Airport,
+        MemProx,
+        Ssd,
+        EffCore,
+        PerfCore,
+        GpuCluster,
+        Pmu,
+    }
+
+    #[derive(Clone, Copy)]
+    struct CachedSmcTempKey {
+        key: [u8; 4],
+        data_size: u32,
+        data_type: u32,
+        bucket: TempBucket,
+    }
+
+    fn classify_smc_temp_key(key: &[u8; 4]) -> Option<TempBucket> {
+        match key {
+            b"TW0P" | b"TW0p" => Some(TempBucket::Airport),
+            b"Tm0P" | b"Tm0p" => Some(TempBucket::MemProx),
+            [b'T', b'H', _, _] => Some(TempBucket::Ssd),
+            [b'T', b'e', _, _] => Some(TempBucket::EffCore),
+            [b'T', b'p', _, _] => Some(TempBucket::PerfCore),
+            [b'T', b'g', _, _] => Some(TempBucket::GpuCluster),
+            [b'T', b'P', _, _] | [b'T', b'V', _, _] => Some(TempBucket::Pmu),
+            _ => None,
+        }
+    }
+
+    // Discover valid, used SMC temperature keys + metadata once to cut IPC in half
+    // and skip unused T* keys completely.
+    fn cached_smc_temp_keys() -> &'static Vec<CachedSmcTempKey> {
+        static KEYS: OnceLock<Vec<CachedSmcTempKey>> = OnceLock::new();
         KEYS.get_or_init(|| {
             let mut found = Vec::new();
             let Some(conn) = open_smc() else {
@@ -231,10 +282,15 @@ mod inner {
                     .min(2500);
                 for idx in 0..total {
                     if let Some(k) = smc_key_at_index(conn, idx) {
-                        if k[0] == b'T' {
+                        if let Some(bucket) = classify_smc_temp_key(&k) {
                             if let Some((b, s, t)) = smc_read(conn, &k) {
                                 if decode_temp(&b, s, t).is_some() {
-                                    found.push(k);
+                                    found.push(CachedSmcTempKey {
+                                        key: k,
+                                        data_size: s,
+                                        data_type: t,
+                                        bucket,
+                                    });
                                 }
                             }
                         }
@@ -242,9 +298,27 @@ mod inner {
                 }
                 IOServiceClose(conn);
             }
-            found.sort();
+            found.sort_by_key(|entry| entry.key);
             found
         })
+    }
+
+    type HidCacheEntry = (Instant, Option<f64>, Option<f64>);
+
+    fn read_hid_die_and_nand_cached(ttl: Duration) -> (Option<f64>, Option<f64>) {
+        static HID_CACHE: OnceLock<Mutex<Option<HidCacheEntry>>> = OnceLock::new();
+        let cache = HID_CACHE.get_or_init(|| Mutex::new(None));
+        {
+            let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((ts, pmu, nand)) = *guard {
+                if ts.elapsed() < ttl {
+                    return (pmu, nand);
+                }
+            }
+        }
+        let (pmu, nand) = read_hid_die_and_nand();
+        *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), pmu, nand));
+        (pmu, nand)
     }
 
     // Fallback IOKit HID reader (filters out tcal calibration constants)
@@ -355,29 +429,38 @@ mod inner {
 
         if let Some(conn) = open_smc() {
             unsafe {
-                for key in cached_smc_temp_keys() {
-                    let Some((b, s, t)) = smc_read(conn, key) else {
+                for entry in cached_smc_temp_keys() {
+                    let Some(bytes) = smc_read_with_size(conn, &entry.key, entry.data_size) else {
                         continue;
                     };
-                    let Some(temp) = decode_temp(&b, s, t) else {
+                    let Some(temp) = decode_temp(&bytes, entry.data_size, entry.data_type) else {
                         continue;
                     };
-                    match key {
-                        b"TW0P" | b"TW0p" => airport = Some(temp),
-                        b"Tm0P" | b"Tm0p" => mem_prox = Some(temp),
-                        [b'T', b'H', _, _] => ssd_temps.push(temp),
-                        [b'T', b'e', _, _] => eff_cores.push(temp),
-                        [b'T', b'p', _, _] => perf_cores.push(temp),
-                        [b'T', b'g', _, _] => gpu_clusters.push(temp),
-                        [b'T', b'P', _, _] | [b'T', b'V', _, _] => pmu_temps.push(temp),
-                        _ => {}
+                    match entry.bucket {
+                        TempBucket::Airport => airport = Some(temp),
+                        TempBucket::MemProx => mem_prox = Some(temp),
+                        TempBucket::Ssd => ssd_temps.push(temp),
+                        TempBucket::EffCore => eff_cores.push(temp),
+                        TempBucket::PerfCore => perf_cores.push(temp),
+                        TempBucket::GpuCluster => gpu_clusters.push(temp),
+                        TempBucket::Pmu => pmu_temps.push(temp),
                     }
                 }
                 IOServiceClose(conn);
             }
         }
 
-        let (hid_pmu_avg, hid_nand_avg) = read_hid_die_and_nand();
+        // Only query IOKit HID when SMC did not already supply all needed categories.
+        // Live HID read if CPU cores are missing (thermal safety); 5s TTL if only SSD/PMU fallback is needed.
+        let need_cpu_hid = eff_cores.is_empty() && perf_cores.is_empty();
+        let need_ssd_or_pmu_hid = ssd_temps.is_empty() || pmu_temps.is_empty();
+        let (hid_pmu_avg, hid_nand_avg) = if need_cpu_hid {
+            read_hid_die_and_nand()
+        } else if need_ssd_or_pmu_hid {
+            read_hid_die_and_nand_cached(Duration::from_secs(5))
+        } else {
+            (None, None)
+        };
         if ssd_temps.is_empty() {
             if let Some(n) = hid_nand_avg {
                 ssd_temps.push(n);
@@ -528,3 +611,33 @@ mod inner {
 }
 
 pub(crate) use inner::*;
+
+use crate::{FanInfo, TempSensor};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+type HwCacheEntry = (Instant, Vec<TempSensor>, Vec<FanInfo>);
+
+static HW_TELEMETRY_CACHE: OnceLock<Mutex<Option<HwCacheEntry>>> = OnceLock::new();
+
+pub(crate) fn refresh_and_cache_hw() -> (Vec<TempSensor>, Vec<FanInfo>) {
+    let sensors = read_temp_sensors();
+    let fans = read_fans();
+    let cache = HW_TELEMETRY_CACHE.get_or_init(|| Mutex::new(None));
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((Instant::now(), sensors.clone(), fans.clone()));
+    (sensors, fans)
+}
+
+pub(crate) fn read_cached_hw_or_live(max_age: Duration) -> (Vec<TempSensor>, Vec<FanInfo>) {
+    let cache = HW_TELEMETRY_CACHE.get_or_init(|| Mutex::new(None));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ts, ref sensors, ref fans)) = *guard {
+            if ts.elapsed() < max_age {
+                return (sensors.clone(), fans.clone());
+            }
+        }
+    }
+    refresh_and_cache_hw()
+}

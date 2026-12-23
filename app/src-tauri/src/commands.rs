@@ -3,25 +3,36 @@ use super::*;
 // ==================== TAURI COMMANDS ====================
 
 #[tauri::command]
-pub(crate) async fn get_snapshot(state: State<'_, AppState>) -> Result<SystemSnapshot, String> {
+pub(crate) async fn get_snapshot(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<SystemSnapshot, String> {
     let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let safe = *state.safety_override.lock().unwrap_or_else(|e| e.into_inner());
-    let boost = *state.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner());
-    let t_state = state
-        .thermal_guard
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .phase
+    let safe = state.safety_override.load(Ordering::Relaxed);
+    let boost = state.ai_boost_active.load(Ordering::Relaxed);
+    let t_state = ThermalPhase::from_u8(state.thermal_phase.load(Ordering::Relaxed))
         .as_str()
         .to_string();
-    tauri::async_runtime::spawn_blocking(move || collect_snapshot(&cfg, safe, boost, t_state))
-        .await
-        .map_err(|e| format!("Telemetri görevi başarısız: {e}"))
+    let force_refresh = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        collect_snapshot_with_options(&cfg, safe, boost, t_state, force_refresh)
+    })
+    .await
+    .map_err(|e| format!("Telemetri görevi başarısız: {e}"))
 }
 
 #[tauri::command]
 pub(crate) fn get_config(state: State<AppState>) -> AppConfig {
     state.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn fan_config_changed(prev: &AppConfig, next: &AppConfig) -> bool {
+    prev.active_preset_id != next.active_preset_id
+        || prev.auto_switch_mode != next.auto_switch_mode
+        || prev.thermal_guard_enabled != next.thermal_guard_enabled
+        || prev.thermal_guard_mode != next.thermal_guard_mode
+        || prev.ai_cool_preset_id != next.ai_cool_preset_id
+        || prev.presets != next.presets
 }
 
 #[tauri::command]
@@ -35,8 +46,15 @@ pub(crate) async fn save_config(
     tauri::async_runtime::spawn_blocking(move || cfg_to_save.save())
         .await
         .map_err(|e| format!("Yapılandırma kayıt görevi başarısız: {e}"))??;
+    let (dock_changed, fan_changed) = {
+        let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+        let dock_changed = guard.show_dock_icon != new_cfg.show_dock_icon;
+        let fan_changed = fan_config_changed(&guard, &new_cfg);
+        *guard = new_cfg.clone();
+        (dock_changed, fan_changed)
+    };
     #[cfg(target_os = "macos")]
-    {
+    if dock_changed {
         let policy = if new_cfg.show_dock_icon {
             tauri::ActivationPolicy::Regular
         } else {
@@ -44,22 +62,24 @@ pub(crate) async fn save_config(
         };
         let _ = app.set_activation_policy(policy);
     }
-    *state.config.lock().unwrap_or_else(|e| e.into_inner()) = new_cfg.clone();
-    let handle = app.clone();
-    // Apply fan preset immediately on change
-    thread::spawn(move || {
-        let sensors = mac_hw::read_temp_sensors();
-        let fans = mac_hw::read_fans();
-        let has_ai = fetch_ollama_loaded().map(|m| !m.is_empty()).unwrap_or(false)
-            || fetch_lm_studio_models().map(|m| !m.is_empty()).unwrap_or(false);
-        let st = handle.state::<AppState>();
-        let (safety, boost) = {
-            let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
-            apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false, &mut guard)
-        };
-        *st.safety_override.lock().unwrap_or_else(|e| e.into_inner()) = safety;
-        *st.ai_boost_active.lock().unwrap_or_else(|e| e.into_inner()) = boost;
-    });
+    if fan_changed {
+        let handle = app.clone();
+        // Apply fan preset immediately on fan-setting change without blocking UI
+        thread::spawn(move || {
+            let (sensors, fans) = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
+            let st = handle.state::<AppState>();
+            let has_ai = st.ai_active.load(Ordering::Relaxed);
+            let (safety, boost, phase) = {
+                let mut guard = st.thermal_guard.lock().unwrap_or_else(|e| e.into_inner());
+                let (safety, boost) =
+                    apply_fan_preset_tick(&new_cfg, &sensors, &fans, has_ai, false, &mut guard);
+                (safety, boost, guard.phase)
+            };
+            st.safety_override.store(safety, Ordering::Relaxed);
+            st.ai_boost_active.store(boost, Ordering::Relaxed);
+            st.thermal_phase.store(phase.to_u8(), Ordering::Relaxed);
+        });
+    }
     Ok(())
 }
 
@@ -167,9 +187,13 @@ pub(crate) async fn set_launch_at_login(enable: bool) -> Result<bool, String> {
 
 #[tauri::command]
 pub(crate) async fn unload_ollama() -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(unload_ollama_impl)
-        .await
-        .map_err(|e| format!("Ollama model boşaltma başarısız: {e}"))
+    tauri::async_runtime::spawn_blocking(|| {
+        let n = unload_ollama_impl();
+        invalidate_installed_models_cache();
+        n
+    })
+    .await
+    .map_err(|e| format!("Ollama model boşaltma başarısız: {e}"))
 }
 
 #[tauri::command]
@@ -278,9 +302,12 @@ pub(crate) fn write_plist_env(plist: &Path, key: &str, val: &str) {
 
 #[tauri::command]
 pub(crate) async fn control_ollama(action: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || control_ollama_impl(&action))
-        .await
-        .map_err(|e| format!("Ollama kontrol görevi başarısız: {e}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        control_ollama_impl(&action);
+        invalidate_installed_models_cache();
+    })
+    .await
+    .map_err(|e| format!("Ollama kontrol görevi başarısız: {e}"))
 }
 
 fn control_ollama_impl(action: &str) {

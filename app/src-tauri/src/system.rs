@@ -20,6 +20,65 @@ pub(crate) fn read_sysctl(key: &str) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(target_os = "macos")]
+fn read_sysctl_u32_native(key: &std::ffi::CStr) -> Option<u32> {
+    use std::ffi::{c_char, c_int, c_void};
+    extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *const c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let mut val: u32 = 0;
+    let mut len = std::mem::size_of::<u32>();
+    let rc = unsafe {
+        sysctlbyname(
+            key.as_ptr(),
+            (&mut val as *mut u32).cast::<c_void>(),
+            &mut len,
+            std::ptr::null(),
+            0,
+        )
+    };
+    if rc == 0 && len == std::mem::size_of::<u32>() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn read_mem_pressure_level() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(level) = read_sysctl_u32_native(c"kern.memorystatus_vm_pressure_level") {
+            return match level {
+                4 => "Kritik",
+                2 => "Uyarı",
+                1 => "Normal",
+                _ => "Bilinmiyor",
+            };
+        }
+    }
+    let raw = read_sysctl("kern.memorystatus_vm_pressure_level");
+    parse_mem_pressure(&raw)
+}
+
+pub(crate) fn read_gpu_wired_limit_mb() -> u64 {
+    static WIRED_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *WIRED_MB.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(val) = read_sysctl_u32_native(c"iogpu.wired_limit_mb") {
+                return u64::from(val);
+            }
+        }
+        read_sysctl("iogpu.wired_limit_mb").parse::<u64>().unwrap_or(0)
+    })
+}
+
 pub(crate) fn read_os_version() -> String {
     static OS_VER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     OS_VER
@@ -129,6 +188,30 @@ pub(crate) fn is_service_disabled_in_launchctl(output: &str, label: &str) -> boo
     })
 }
 
+static LAUNCH_AT_LOGIN_CACHE: std::sync::OnceLock<Mutex<Option<(Instant, bool)>>> =
+    std::sync::OnceLock::new();
+
+pub(crate) fn invalidate_launch_at_login_cache() {
+    let cache = LAUNCH_AT_LOGIN_CACHE.get_or_init(|| Mutex::new(None));
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub(crate) fn is_launch_at_login_cached(force: bool) -> bool {
+    const TTL: Duration = Duration::from_secs(15);
+    let cache = LAUNCH_AT_LOGIN_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ts, val)) = *guard {
+            if ts.elapsed() < TTL {
+                return val;
+            }
+        }
+    }
+    let val = is_launch_at_login();
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), val));
+    val
+}
+
 pub(crate) fn is_launch_at_login() -> bool {
     if !launch_agent_path().exists() {
         return false;
@@ -163,6 +246,7 @@ pub(crate) fn xml_escape(raw: &str) -> String {
 }
 
 pub(crate) fn set_launch_at_login_impl(enable: bool) {
+    invalidate_launch_at_login_cache();
     let plist = launch_agent_path();
     let uid = current_uid();
     let domain = format!("gui/{}", uid);
@@ -214,39 +298,24 @@ pub(crate) fn unload_ollama_impl() -> usize {
     count
 }
 
-pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_active: bool, thermal_state: String) -> SystemSnapshot {
-    static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<Option<System>>> = std::sync::OnceLock::new();
-    let sys_mutex = SNAPSHOT_SYS.get_or_init(|| Mutex::new(None));
-    let mut sys_guard = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
-    if sys_guard.is_none() {
-        if let Ok(mut s) = System::new_all() {
-            thread::sleep(Duration::from_millis(120));
-            s.refresh_cpu_usage();
-            *sys_guard = Some(s);
+static ROOT_DISK_CACHE: std::sync::OnceLock<Mutex<Option<(Instant, u64, u64)>>> =
+    std::sync::OnceLock::new();
+
+fn read_root_disk_space(force: bool) -> (u64, u64) {
+    const TTL: Duration = Duration::from_secs(10);
+    let cache = ROOT_DISK_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ts, avail, total)) = *guard {
+            if ts.elapsed() < TTL {
+                return (avail, total);
+            }
         }
-    } else if let Some(s) = sys_guard.as_mut() {
-        s.refresh_all();
     }
-    let disks = Disks::new_with_refreshed_list().ok();
-
-    let total_mem = sys_guard.as_ref().map_or(0, System::total_memory);
-    let used_mem = sys_guard.as_ref().map_or(0, System::used_memory);
-    let avail_mem = sys_guard.as_ref().map_or(0, System::available_memory);
-    let used_swap = sys_guard.as_ref().map_or(0, System::used_swap);
-    let total_swap = sys_guard.as_ref().map_or(0, System::total_swap);
-    let cpu_pct = sys_guard.as_ref().map_or(0.0, System::global_cpu_usage);
-    let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
-
-    let gpu_telemetry = read_apple_gpu_telemetry();
-    let chip_name = sys_guard
-        .as_ref()
-        .and_then(|s| s.cpus().first())
-        .map(|c| c.brand().trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Apple Silicon".into());
-    let model_id = read_model_id();
-    let os_version = read_os_version();
-
+    let disks = Disks::new_with_refreshed_list_specifics(
+        sysinfo::DiskRefreshKind::nothing().with_storage(),
+    )
+    .ok();
     let (mut ssd_avail, mut ssd_total) = (0u64, 0u64);
     for d in disks.iter().flat_map(|ds| ds.iter()) {
         if d.mount_point() == Path::new("/") {
@@ -255,52 +324,165 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
             break;
         }
     }
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), ssd_avail, ssd_total));
+    (ssd_avail, ssd_total)
+}
 
-    let pressure_raw = read_sysctl("kern.memorystatus_vm_pressure_level");
-    let mem_pressure = parse_mem_pressure(&pressure_raw).to_string();
+pub(crate) fn collect_snapshot(
+    cfg: &AppConfig,
+    safety_override: bool,
+    ai_boost_active: bool,
+    thermal_state: String,
+) -> SystemSnapshot {
+    collect_snapshot_with_options(cfg, safety_override, ai_boost_active, thermal_state, false)
+}
 
-    let wired_mb = read_sysctl("iogpu.wired_limit_mb").parse::<u64>().unwrap_or(0);
+pub(crate) fn collect_snapshot_with_options(
+    cfg: &AppConfig,
+    safety_override: bool,
+    ai_boost_active: bool,
+    thermal_state: String,
+    force_refresh: bool,
+) -> SystemSnapshot {
+    use sysinfo::{CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
+
+    static SNAPSHOT_SYS: std::sync::OnceLock<Mutex<Option<System>>> = std::sync::OnceLock::new();
+    static CHIP_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+    let (
+        total_mem,
+        used_mem,
+        avail_mem,
+        used_swap,
+        total_swap,
+        cpu_pct,
+        chip_name,
+        proc_totals,
+        cleanable_totals,
+        lm_studio_proc,
+        llama_cpp_mem,
+        mlx_mem,
+        jan_mem,
+        comfy_mem,
+    ) = {
+        let sys_mutex = SNAPSHOT_SYS.get_or_init(|| Mutex::new(None));
+        let mut sys_guard = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
+        let proc_kind = ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cmd(UpdateKind::OnlyIfNotSet);
+        if sys_guard.is_none() {
+            let init_kind = RefreshKind::nothing()
+                .with_memory(MemoryRefreshKind::everything())
+                .with_cpu(CpuRefreshKind::everything())
+                .with_processes(proc_kind);
+            if let Ok(mut s) = System::new_with_specifics(init_kind) {
+                thread::sleep(Duration::from_millis(120));
+                s.refresh_cpu_usage();
+                *sys_guard = Some(s);
+            }
+        } else if let Some(s) = sys_guard.as_mut() {
+            s.refresh_memory();
+            s.refresh_cpu_usage();
+            s.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
+        }
+
+        let total_mem = sys_guard.as_ref().map_or(0, System::total_memory);
+        let used_mem = sys_guard.as_ref().map_or(0, System::used_memory);
+        let avail_mem = sys_guard.as_ref().map_or(0, System::available_memory);
+        let used_swap = sys_guard.as_ref().map_or(0, System::used_swap);
+        let total_swap = sys_guard.as_ref().map_or(0, System::total_swap);
+        let cpu_pct = sys_guard.as_ref().map_or(0.0, System::global_cpu_usage);
+        let chip_name = CHIP_NAME
+            .get_or_init(|| {
+                sys_guard
+                    .as_ref()
+                    .and_then(|s| s.cpus().first())
+                    .map(|c| c.brand().trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Apple Silicon".into())
+            })
+            .clone();
+
+        // Track exact running GUI apps to guarantee no ghost buttons
+        let mut proc_totals: HashMap<String, u64> = HashMap::new();
+        let mut cleanable_totals: HashMap<String, u64> = HashMap::new();
+        let mut lm_studio_proc = false;
+        let mut llama_cpp_mem = 0u64;
+        let mut mlx_mem = 0u64;
+        let mut jan_mem = 0u64;
+        let mut comfy_mem = 0u64;
+
+        for proc_info in sys_guard.iter().flat_map(|s| s.processes().values()) {
+            let raw_name = proc_info.name().to_string_lossy().into_owned();
+            let lower = raw_name.to_lowercase();
+            let mem = proc_info.memory();
+
+            if lower.contains("lm studio") || lower == "lms" { lm_studio_proc = true; }
+            if lower.contains("llama-server") || lower.contains("llama-cli") || lower.contains("llama.cpp") { llama_cpp_mem += mem; }
+            if lower == "jan" || lower.contains("cortex") { jan_mem += mem; }
+            let mut is_mlx = false;
+            let mut is_comfy = false;
+            for arg in proc_info.cmd() {
+                let a = arg.to_string_lossy();
+                if !is_mlx && (a.contains("mlx_lm") || a.contains("mlx.server") || a.to_ascii_lowercase().contains("mlx_lm") || a.to_ascii_lowercase().contains("mlx.server")) {
+                    is_mlx = true;
+                }
+                if !is_comfy && a.to_ascii_lowercase().contains("comfyui") {
+                    is_comfy = true;
+                }
+            }
+            if is_mlx { mlx_mem += mem; }
+            if is_comfy { comfy_mem += mem; }
+
+            if cfg.hide_system_procs && is_system_process(&raw_name) {
+                continue;
+            }
+            let grouped = group_app_name(&raw_name);
+            *proc_totals.entry(grouped.clone()).or_insert(0) += mem;
+            if is_safely_closable_app(&grouped) {
+                *cleanable_totals.entry(grouped).or_insert(0) += mem;
+            }
+        }
+
+        (
+            total_mem,
+            used_mem,
+            avail_mem,
+            used_swap,
+            total_swap,
+            cpu_pct,
+            chip_name,
+            proc_totals,
+            cleanable_totals,
+            lm_studio_proc,
+            llama_cpp_mem,
+            mlx_mem,
+            jan_mem,
+            comfy_mem,
+        )
+    }; // SNAPSHOT_SYS mutex released immediately (~3ms) before I/O, SMC, GPU, ports & HTTP
+
+    let ram_pct = if total_mem > 0 { (used_mem as f64 / total_mem as f64) * 100.0 } else { 0.0 };
+    let gpu_telemetry = read_apple_gpu_telemetry();
+    let model_id = read_model_id();
+    let os_version = read_os_version();
+    let (ssd_avail, ssd_total) = read_root_disk_space(force_refresh);
+    let mem_pressure = read_mem_pressure_level().to_string();
+
+    let wired_mb = read_gpu_wired_limit_mb();
     let gpu_limit_gb = if wired_mb > 0 { wired_mb as f64 / 1024.0 } else { (total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 0.75 };
 
-    let sensors = mac_hw::read_temp_sensors();
-    let fans = mac_hw::read_fans();
+    let (sensors, fans) = if force_refresh {
+        mac_hw::refresh_and_cache_hw()
+    } else {
+        mac_hw::read_cached_hw_or_live(Duration::from_secs(2))
+    };
 
     let cpu_temp_c = sensors.iter().find(|s| s.name == "CPU Core Average").map(|s| s.temp_c)
         .or_else(|| sensors.iter().find(|s| s.category == "CPU").map(|s| s.temp_c));
     let gpu_temp_c = sensors.iter().find(|s| s.name == "GPU Cluster Average").map(|s| s.temp_c)
         .or_else(|| sensors.iter().find(|s| s.category == "GPU").map(|s| s.temp_c));
     let ssd_temp_c = sensors.iter().find(|s| s.category == "Disk Sürücüleri").map(|s| s.temp_c);
-
-    // Track exact running GUI apps to guarantee no ghost buttons
-    let mut proc_totals: HashMap<String, u64> = HashMap::new();
-    let mut cleanable_totals: HashMap<String, u64> = HashMap::new();
-    let mut lm_studio_proc = false;
-    let mut llama_cpp_mem = 0u64;
-    let mut mlx_mem = 0u64;
-    let mut jan_mem = 0u64;
-    let mut comfy_mem = 0u64;
-
-    for proc_info in sys_guard.iter().flat_map(|s| s.processes().values()) {
-        let raw_name = proc_info.name().to_string_lossy().into_owned();
-        let lower = raw_name.to_lowercase();
-        let mem = proc_info.memory();
-
-        if lower.contains("lm studio") || lower == "lms" { lm_studio_proc = true; }
-        if lower.contains("llama-server") || lower.contains("llama-cli") || lower.contains("llama.cpp") { llama_cpp_mem += mem; }
-        if lower == "jan" || lower.contains("cortex") { jan_mem += mem; }
-        let cmd_str = proc_info.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ").to_lowercase();
-        if cmd_str.contains("mlx_lm") || cmd_str.contains("mlx.server") { mlx_mem += mem; }
-        if cmd_str.contains("comfyui") { comfy_mem += mem; }
-
-        if cfg.hide_system_procs && is_system_process(&raw_name) {
-            continue;
-        }
-        let grouped = group_app_name(&raw_name);
-        *proc_totals.entry(grouped.clone()).or_insert(0) += mem;
-        if is_safely_closable_app(&grouped) {
-            *cleanable_totals.entry(grouped).or_insert(0) += mem;
-        }
-    }
 
     let mut top_vec: Vec<(String, u64)> = proc_totals.into_iter().collect();
     top_vec.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -324,32 +506,7 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
         .map(|(name, mem_bytes)| ProcessEntry { name, mem_bytes, can_close: true })
         .collect();
 
-    let targets = [
-        ("Ollama", 11434u16),
-        ("LM Studio", 1234),
-        ("llama.cpp", 8080),
-        ("Apple MLX", 8000),
-        ("ComfyUI", 8188),
-        ("Open WebUI", 3000),
-    ];
-    let ports: Vec<PortStatus> = thread::scope(|s| {
-        let handles: Vec<_> = targets
-            .into_iter()
-            .map(|(name, port)| s.spawn(move || probe_port(name, port)))
-            .collect();
-        handles
-            .into_iter()
-            .zip(targets)
-            .map(|(h, (name, port))| {
-                h.join().unwrap_or(PortStatus {
-                    name: name.into(),
-                    port,
-                    open: false,
-                    latency_ms: None,
-                })
-            })
-            .collect()
-    });
+    let ports = probe_ai_ports_parallel();
     let ollama_port_open = ports.iter().any(|p| p.port == 11434 && p.open);
     let lm_port_open = ports.iter().any(|p| p.port == 1234 && p.open);
 
@@ -421,11 +578,11 @@ pub(crate) fn collect_snapshot(cfg: &AppConfig, safety_override: bool, ai_boost_
         fan_ai_boost_active: ai_boost_active,
         engines,
         ollama_loaded,
-        installed_models: if ollama_port_open { fetch_installed_models() } else { Vec::new() },
+        installed_models: if ollama_port_open { fetch_installed_models_cached(force_refresh) } else { Vec::new() },
         top_procs,
         cleanable_apps,
         ports,
-        launch_at_login: is_launch_at_login(),
+        launch_at_login: is_launch_at_login_cached(force_refresh),
     }
 }
 

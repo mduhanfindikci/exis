@@ -21,6 +21,28 @@ impl ThermalPhase {
             ThermalPhase::HelperError => "helper_error",
         }
     }
+
+    pub(crate) fn to_u8(self) -> u8 {
+        match self {
+            ThermalPhase::Normal => 0,
+            ThermalPhase::Ramping => 1,
+            ThermalPhase::HoldingFloor => 2,
+            ThermalPhase::Emergency => 3,
+            ThermalPhase::SensorFault => 4,
+            ThermalPhase::HelperError => 5,
+        }
+    }
+
+    pub(crate) fn from_u8(code: u8) -> Self {
+        match code {
+            1 => ThermalPhase::Ramping,
+            2 => ThermalPhase::HoldingFloor,
+            3 => ThermalPhase::Emergency,
+            4 => ThermalPhase::SensorFault,
+            5 => ThermalPhase::HelperError,
+            _ => ThermalPhase::Normal,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
