@@ -975,4 +975,33 @@ mod tests {
         assert!(!is_system_process("mds-client"));
         assert!(!is_system_process("Google Chrome"));
     }
+
+    #[test]
+    fn electron_processes_map_by_bundle_id_not_blindly_to_vscode() {
+        assert_eq!(
+            group_app_name_with_bundle("Electron", Some("com.microsoft.VSCode"), Some("Code")),
+            "Visual Studio Code"
+        );
+        assert_eq!(
+            group_app_name_with_bundle("Electron", Some("md.obsidian"), Some("Obsidian")),
+            "Obsidian"
+        );
+        assert_eq!(
+            group_app_name_with_bundle("Electron", None, None),
+            "Electron"
+        );
+        assert!(!is_safely_closable_app("Electron"));
+
+        let nested = Path::new("/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)");
+        assert_eq!(
+            outermost_app_bundle(nested),
+            Some(PathBuf::from("/Applications/Visual Studio Code.app"))
+        );
+
+        let plist = "<dict><key>CFBundleIdentifier</key><string>com.microsoft.VSCode</string><key>CFBundleDisplayName</key><string>Visual Studio Code</string></dict>";
+        assert_eq!(
+            extract_plist_string_value(plist, "CFBundleIdentifier").as_deref(),
+            Some("com.microsoft.VSCode")
+        );
+    }
 }

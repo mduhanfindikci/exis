@@ -120,9 +120,148 @@ pub(crate) fn is_system_process(raw: &str) -> bool {
     SYS_EXACT.contains(&l.as_str())
 }
 
+pub(crate) fn app_name_from_bundle_id(bundle_id: &str) -> Option<&'static str> {
+    match bundle_id.trim().to_ascii_lowercase().as_str() {
+        "com.microsoft.vscode" | "com.microsoft.vscodeinsiders" => Some("Visual Studio Code"),
+        "com.google.chrome" | "com.google.chrome.canary" => Some("Google Chrome"),
+        "com.apple.safari" => Some("Safari"),
+        "company.thebrowser.browser" => Some("Arc"),
+        "com.brave.browser" => Some("Brave Browser"),
+        "org.mozilla.firefox" => Some("Firefox"),
+        "com.tinyspeck.slackmacgap" => Some("Slack"),
+        "com.hnc.discord" => Some("Discord"),
+        "com.spotify.client" => Some("Spotify"),
+        "ru.keepcoder.telegram" | "org.telegram.desktop" => Some("Telegram"),
+        "net.whatsapp.whatsapp" | "desktop.whatsapp" => Some("WhatsApp"),
+        "com.todesktop.230313mzl4w4u92" => Some("Cursor"),
+        "notion.id" => Some("Notion"),
+        "com.figma.desktop" => Some("Figma"),
+        "com.microsoft.teams" | "com.microsoft.teams2" => Some("Microsoft Teams"),
+        "us.zoom.xos" => Some("Zoom"),
+        "com.apple.mail" => Some("Mail"),
+        "com.apple.mobilesms" => Some("Messages"),
+        "com.apple.music" => Some("Music"),
+        "com.apple.photos" => Some("Photos"),
+        "com.apple.preview" => Some("Preview"),
+        "com.electron.ollama" | "ai.ollama.ollama" => Some("Ollama"),
+        "ai.elementlabs.lmstudio" => Some("LM Studio"),
+        _ => None,
+    }
+}
+
+pub(crate) fn outermost_app_bundle(exe: &Path) -> Option<PathBuf> {
+    let mut current = PathBuf::new();
+    for comp in exe.components() {
+        current.push(comp);
+        if current.extension().and_then(|e| e.to_str()) == Some("app") {
+            return Some(current);
+        }
+    }
+    None
+}
+
+pub(crate) fn extract_plist_string_value(xml: &str, key: &str) -> Option<String> {
+    let needle = format!("<key>{key}</key>");
+    let pos = xml.find(&needle)?;
+    let after_key = &xml[pos + needle.len()..];
+    let start_tag = after_key.find("<string>")?;
+    let val_start = &after_key[start_tag + "<string>".len()..];
+    let end_tag = val_start.find("</string>")?;
+    let val = val_start[..end_tag].trim();
+    if val.is_empty() {
+        None
+    } else {
+        Some(val.to_string())
+    }
+}
+
+#[derive(Clone, Default)]
+struct BundleMeta {
+    bundle_id: Option<String>,
+    display_name: Option<String>,
+}
+
+fn read_app_bundle_meta(bundle_path: &Path) -> BundleMeta {
+    static BUNDLE_CACHE: std::sync::OnceLock<Mutex<HashMap<PathBuf, BundleMeta>>> =
+        std::sync::OnceLock::new();
+    let cache = BUNDLE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(cached) = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(bundle_path)
+        .cloned()
+    {
+        return cached;
+    }
+
+    let info_plist = bundle_path.join("Contents/Info.plist");
+    let xml = match fs::read(&info_plist) {
+        Ok(bytes) if bytes.starts_with(b"bplist") => Command::new("/usr/bin/plutil")
+            .args(["-convert", "xml1", "-o", "-", &info_plist.to_string_lossy()])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default(),
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(_) => String::new(),
+    };
+
+    let bundle_id = extract_plist_string_value(&xml, "CFBundleIdentifier");
+    let display_name = extract_plist_string_value(&xml, "CFBundleDisplayName")
+        .or_else(|| extract_plist_string_value(&xml, "CFBundleName"))
+        .or_else(|| {
+            bundle_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(str::to_string)
+        });
+
+    let meta = BundleMeta {
+        bundle_id,
+        display_name,
+    };
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(bundle_path.to_path_buf(), meta.clone());
+    meta
+}
+
+pub(crate) fn group_app_name_with_bundle(
+    raw: &str,
+    bundle_id: Option<&str>,
+    bundle_name: Option<&str>,
+) -> String {
+    if let Some(bid) = bundle_id {
+        if let Some(mapped) = app_name_from_bundle_id(bid) {
+            return mapped.into();
+        }
+    }
+    if raw == "Electron" || raw.starts_with("Electron ") {
+        if let Some(name) = bundle_name.filter(|s| !s.trim().is_empty()) {
+            return name.into();
+        }
+        return "Electron".into();
+    }
+    group_app_name(raw)
+}
+
+pub(crate) fn resolve_process_app_name(raw: &str, exe: Option<&Path>) -> String {
+    if let Some(bundle_path) = exe.and_then(outermost_app_bundle) {
+        let meta = read_app_bundle_meta(&bundle_path);
+        return group_app_name_with_bundle(
+            raw,
+            meta.bundle_id.as_deref(),
+            meta.display_name.as_deref(),
+        );
+    }
+    group_app_name_with_bundle(raw, None, None)
+}
+
 pub(crate) fn group_app_name(raw: &str) -> String {
     if raw.starts_with("Google Chrome") { return "Google Chrome".into(); }
-    if raw.starts_with("Code Helper") || raw.starts_with("Visual Studio Code") || raw == "Electron" { return "Visual Studio Code".into(); }
+    if raw.starts_with("Code Helper") || raw.starts_with("Visual Studio Code") { return "Visual Studio Code".into(); }
     // Never map com.apple.WebKit to Safari (prevents ghost Safari entries!)
     if raw == "Safari" || raw.starts_with("Safari ") { return "Safari".into(); }
     if raw.eq_ignore_ascii_case("ollama") || raw.starts_with("Ollama") { return "Ollama".into(); }
@@ -364,7 +503,8 @@ pub(crate) fn collect_snapshot_with_options(
         let mut sys_guard = sys_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let proc_kind = ProcessRefreshKind::nothing()
             .with_memory()
-            .with_cmd(UpdateKind::OnlyIfNotSet);
+            .with_cmd(UpdateKind::OnlyIfNotSet)
+            .with_exe(UpdateKind::OnlyIfNotSet);
         if sys_guard.is_none() {
             let init_kind = RefreshKind::nothing()
                 .with_memory(MemoryRefreshKind::everything())
@@ -432,7 +572,7 @@ pub(crate) fn collect_snapshot_with_options(
             if cfg.hide_system_procs && is_system_process(&raw_name) {
                 continue;
             }
-            let grouped = group_app_name(&raw_name);
+            let grouped = resolve_process_app_name(&raw_name, proc_info.exe());
             *proc_totals.entry(grouped.clone()).or_insert(0) += mem;
             if is_safely_closable_app(&grouped) {
                 *cleanable_totals.entry(grouped).or_insert(0) += mem;
@@ -623,16 +763,18 @@ pub(crate) fn verified_closed_apps(
 }
 
 fn running_closable_apps(sys: &mut System) -> std::collections::HashSet<String> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
-        ProcessRefreshKind::nothing().with_memory(),
+        ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_exe(UpdateKind::OnlyIfNotSet),
     );
     let mut set = std::collections::HashSet::new();
     for proc_info in sys.processes().values() {
         let raw_name = proc_info.name().to_string_lossy();
-        let grouped = group_app_name(&raw_name);
+        let grouped = resolve_process_app_name(&raw_name, proc_info.exe());
         if let Some(canonical) = canonical_closable_app(&grouped) {
             set.insert(canonical.to_string());
         }
