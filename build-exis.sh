@@ -99,8 +99,10 @@ echo "==> [1/6] Running Rust workspace fmt, unit tests & strict clippy audit..."
 
 echo "==> [2/6] Building EXIS.app bundle (zero-root mode; main binary only)..."
 rm -rf "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
-# Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
-(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app -- --bin exis)
+# Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler.
+# Remap build-machine home and workspace paths so local builds never embed `/Users/<name>` into binaries.
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src"
+(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }${REMAP_FLAGS}" cargo tauri build --bundles app -- --bin exis)
 
 if [ -d "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" ]; then
   BUNDLE_APP="$ROOT_DIR/target/release/bundle/macos/$APP_NAME"
