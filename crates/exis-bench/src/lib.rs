@@ -78,29 +78,28 @@ pub struct BenchmarkComparison {
     pub summary_en: String,
 }
 
+const MAX_BENCH_HTTP_BODY_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Validates that benchmark target URLs are strictly loopback (`127.0.0.1`, `localhost`, `[::1]`).
+/// Delegates to the single hardened implementation in `exis-core`.
 pub fn is_loopback_bench_url(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    let rest = if let Some(r) = lower.strip_prefix("http://") {
-        r
-    } else if let Some(r) = lower.strip_prefix("https://") {
-        r
-    } else {
-        return false;
-    };
-    let host_port = rest.split('/').next().unwrap_or("");
-    if let Some(after) = host_port.strip_prefix("[::1]") {
-        return after.is_empty() || after.starts_with(':');
-    }
-    let host = host_port.split(':').next().unwrap_or("");
-    host == "127.0.0.1" || host == "localhost"
+    exis_core::is_strictly_loopback_url(url)
 }
 
 fn bench_agent(timeout_secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(timeout_secs)))
+        .max_redirects(0)
+        .proxy(None)
         .build()
-        .into()
+        .new_agent()
+}
+
+fn read_bounded_bench_body(resp: ureq::http::Response<ureq::Body>) -> Result<String, ureq::Error> {
+    let mut body = resp.into_body();
+    body.with_config()
+        .limit(MAX_BENCH_HTTP_BODY_BYTES)
+        .read_to_string()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -280,15 +279,13 @@ pub fn run_benchmark(req: &BenchmarkRequest) -> Result<BenchmarkResult, String> 
                 .header("Content-Type", "application/json")
                 .send(payload.to_string())
                 .map_err(|e| format!("Ollama /api/generate başarısız: {e}"))?;
-            let body = resp
-                .into_body()
-                .read_to_string()
+            let body = read_bounded_bench_body(resp)
                 .map_err(|e| format!("Ollama yanıtı okunamadı: {e}"))?;
             let parsed = parse_ollama_generate_metrics(&body)?;
 
             // Query /api/ps right after generation while the model is still warm in memory
             let gpu_pct = match agent.get(&format!("{base}/api/ps")).call() {
-                Ok(ps_resp) => match ps_resp.into_body().read_to_string() {
+                Ok(ps_resp) => match read_bounded_bench_body(ps_resp) {
                     Ok(ps_body) => parse_ollama_ps_gpu_offload_pct(&ps_body, &req.model),
                     Err(_) => Metric::Unavailable("/api/ps gövdesi okunamadı".into()),
                 },
@@ -317,9 +314,7 @@ pub fn run_benchmark(req: &BenchmarkRequest) -> Result<BenchmarkResult, String> 
                 .header("Content-Type", "application/json")
                 .send(payload.to_string())
                 .map_err(|e| format!("Yerel OpenAI /v1/chat/completions başarısız: {e}"))?;
-            let body = resp
-                .into_body()
-                .read_to_string()
+            let body = read_bounded_bench_body(resp)
                 .map_err(|e| format!("OpenAI yanıtı okunamadı: {e}"))?;
             let elapsed_ms = started.elapsed().as_millis() as u64;
             let (gt, pc, ec) = parse_openai_chat_metrics(&body, elapsed_ms)?;
@@ -503,6 +498,9 @@ mod tests {
         assert!(is_loopback_bench_url("http://localhost:1234"));
         assert!(is_loopback_bench_url("http://[::1]:8080"));
         assert!(!is_loopback_bench_url("http://192.168.1.5:11434"));
+        assert!(!is_loopback_bench_url("http://127.0.0.1:80@evil.com"));
+        assert!(!is_loopback_bench_url("http://localhost@evil.com"));
+        assert!(!is_loopback_bench_url("http://[::1]:80@evil.com"));
     }
 
     #[test]

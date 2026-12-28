@@ -921,11 +921,7 @@ pub(crate) async fn preview_ollama_transaction(
 }
 
 fn is_ollama_loopback_healthy() -> bool {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_millis(600)))
-        .build()
-        .into();
-    agent
+    local_http_agent(Duration::from_millis(600))
         .get("http://127.0.0.1:11434/api/version")
         .call()
         .is_ok()
