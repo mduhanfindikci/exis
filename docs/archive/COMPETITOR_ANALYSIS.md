@@ -1,4 +1,6 @@
-# EXIS — Reference Landscape & Positioning Analysis
+# EXIS — Reference Landscape & Positioning Analysis (Archived — Phase 5)
+
+> **Archived Historical Reference:** Written during Phase 5 product positioning. See [`README.md`](../../README.md) and [`docs/SPEC.md`](../SPEC.md) for the active `v2.6.0` product specification.
 
 This document benchmarks five respected macOS and local-AI tools (without copying any code or visuals) to define EXIS's distinct engineering focus.
 
@@ -14,7 +16,7 @@ This document benchmarks five respected macOS and local-AI tools (without copyin
 
 ## EXIS Product Identity
 
-EXIS combines these insights into one lightweight, **~94.5% Rust**, zero-root macOS cockpit built around three promises:
+EXIS combines these insights into one lightweight, **93.1% Rust**, zero-root macOS cockpit built around three promises:
 1. **3-Second Clarity** (single-source RAM, Metal GPU budget, loaded model, thermal state — zero fake `0` fallbacks).
 2. **Measurable Speed & Efficiency** (KV fit math, reproducible `tok/s` + TTFT + swap + thermal benchmarks, 5 speed/low-token profiles, 100% reversible transactions).
 3. **Zero Fear, Zero Leftovers** (100% offline default, `PathGuard` + `ref_count` safe delete, and zero-leftover self-uninstaller).

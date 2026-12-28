@@ -10,9 +10,9 @@ Only hardware models tested directly on physical silicon by the maintainer appea
 
 ### A. Physically Tested on Real Hardware
 
-| Mac Model | Chip | RAM | macOS Tested | Verification Date | Telemetry Verified | Fan / Thermal Mode |
+| Mac Model | Chip | RAM | macOS Tested | Verification Date | Telemetry Verified | Hardware / Runtime Status |
 | :--- | :--- | :---: | :--- | :---: | :--- | :--- |
-| **Mac mini** | Apple M4 | 16 GB | macOS 26.7.4 | 2026-12-25 | Mach `host_statistics64` RAM, Metal `recommendedMaxWorkingSetSize`, AppleSMC + IOKit sensors, `AGXAccelerator` GPU telemetry | Read-Only (`Metric<u32>` RPM; fan writes disabled per `docs/SECURITY_DAEMON_RFC.md`) |
+| **Mac mini** | Apple M4 | 16 GB | macOS 26.7.4 | 2026-12-26 | Mach `host_statistics64` RAM, Metal `recommendedMaxWorkingSetSize`, AppleSMC + IOKit sensors (exact 4P+6E cores), `AGXAccelerator` GPU telemetry, `AppleSmartBattery` cleanly `Unsupported`, Storage & LaunchAgents scanners | Zero-Root Read-Only (`v2.6.0` verified with 5h+ continuous run; fan writes disabled per `docs/SECURITY_DAEMON_RFC.md`) |
 
 ### B. Not Yet Physically Tested (Verified by Pure-Rust Unit & Simulation Tests Only)
 
@@ -39,12 +39,11 @@ EXIS computes memory in one shared function (`exis_core::memory::compute_memory`
 
 ### How to Cross-Check on Your Mac (Target Delta: `< ~0.5 GB`)
 1. Open macOS **Activity Monitor** (`/System/Applications/Utilities/Activity Monitor.app`) and select the **Memory** tab.
-2. Open **EXIS** side by side on the **Cockpit** tab (and optionally open **Debug & Report** to see the full `App + Wired + Comp` breakdown).
+2. Open **EXIS** side by side on the **Overview** section (and optionally open **Diagnostics → System Diagnostic Report** to see the full memory breakdown).
 3. Wait 5 seconds for both apps to settle under steady load, then compare:
-   - **Activity Monitor → Memory Used** vs **EXIS → Used RAM** (`used_bytes`)
-   - **Activity Monitor → App Memory + Wired Memory + Compressed** vs **EXIS Debug Report → `[App ... + Wired ... + Comp ...]`**
+   - **Activity Monitor → Memory Used** vs **EXIS → Memory** (`used_bytes`)
    - **Activity Monitor → Swap Used** vs **EXIS → Swap**
-   - Confirm **`Used + Free == Total`** in EXIS Cockpit (exact invariant).
+   - Confirm **`Used + Available == Total`** in EXIS Overview (exact invariant).
 4. Optional CLI cross-check (zero root privileges):
    ```bash
    ./scripts/verify-telemetry.sh

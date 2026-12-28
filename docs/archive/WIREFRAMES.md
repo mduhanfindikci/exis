@@ -1,6 +1,8 @@
-# EXIS — Apple HIG Wireframes
+# EXIS — Apple HIG Wireframes (Archived — Pre-v2.6.0)
 
-All screens follow [`docs/DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md):
+> **Archived Historical Reference:** These text wireframes capture the early Phase 5 top-bar layout prior to the `v2.6.0` macOS System Settings sidebar redesign (`Overview / Models / Cleanup / AI Tuning / System / Diagnostics`). See [`docs/DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) for the current layout.
+
+All screens follow [`docs/DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md):
 - **Grid:** Strict 8 px spacing rhythm (`8 / 16 / 24 px`).
 - **Typography:** System font stack (`-apple-system`, SF Pro / SF Mono) with `font-variant-numeric: tabular-nums` on every numeric value.
 - **Color & Surfaces:** Native macOS semantic surfaces (`window`, `sidebar`, `control`, `1px hairline`). Status accents appear strictly for semantic state (Green = Comfortable/Healthy, Amber = Tight/Caution, Red = Does Not Fit/Critical).

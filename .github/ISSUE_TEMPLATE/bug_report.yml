@@ -13,7 +13,7 @@ body:
     id: macos_version
     attributes:
       label: macOS Version & EXIS Version
-      placeholder: e.g. macOS 15.x / EXIS v2.0.0
+      placeholder: e.g. macOS 15.x / EXIS v2.6.0
     validations:
       required: true
   - type: textarea
@@ -26,5 +26,5 @@ body:
   - type: textarea
     id: debug_report
     attributes:
-      label: Debug & Diagnostics Output (Optional)
-      description: Paste relevant output from EXIS -> Debug & Report (remove any personal info).
+      label: Diagnostics Output (Optional)
+      description: Paste relevant output from EXIS -> Diagnostics -> System Diagnostic Report (remove any personal info).

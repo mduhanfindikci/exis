@@ -1,8 +1,8 @@
 # EXIS — Zero-Root Apple Silicon Flagship Suite Design Spec
 
-**Date:** 2026-12-26  
-**Status:** Draft awaiting user approval  
-**Scope:** Full replacement of the removed `Fan` tab with a unified, **100% zero-root** Apple Silicon Local AI, Storage Cleanup, App Leftover Uninstaller, Startup Manager, Live Telemetry Graphs, Battery Health, and Prompt/Benchmark Lab suite.
+- **Date:** 2026-12-26
+- **Status:** Implemented in `v2.6.0` — Archived (see [`docs/SPEC.md`](../SPEC.md) for current architecture)
+- **Scope:** Full replacement of the removed `Fan` tab with a unified, **100% zero-root** Apple Silicon Local AI, Storage Cleanup, App Leftover Uninstaller, Startup Manager, Live Telemetry Graphs, Battery Health, and Prompt/Benchmark Lab suite.
 
 ---
 

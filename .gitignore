@@ -1,8 +1,59 @@
+# macOS system metadata
+.DS_Store
+**/.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+
+# Rust & Cargo build artifacts
 /target
 target/
-v1-popover/src-tauri/target/
-.DS_Store
+**/target/
+**/*.rs.bk
 
-.continue/
+# Tauri generated / build artifacts
+app/src-tauri/target/
+app/src-tauri/gen/apple/
 
+# Local release outputs, disk images & checksums (distributed exclusively via GitHub Releases)
 dist/
+*.dmg
+*.pkg
+*.app
+SHA256SUMS*.txt
+
+# Personal editor, IDE & AI assistant settings
+.continue/
+.vscode/
+.idea/
+.cursor/
+.claude/
+*.swp
+*.swo
+*~
+
+# Logs, crash reports & temporary files
+*.log
+*.crash
+*.ips
+*.tmp
+tmp/
+
+# Signing material, Apple credentials & local secrets (NEVER commit)
+*.p12
+*.cer
+*.crt
+*.der
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+AuthKey_*.p8
+*notary*
+.env
+.env.*
+!.env.example
