@@ -18,10 +18,12 @@ jobs:
 
       - name: Verify single source of truth for version
         run: |
+          WS_V="$(awk -F'"' '/^\[workspace\.package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
           TAURI_V="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' app/src-tauri/tauri.conf.json)"
           CARGO_V="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' app/src-tauri/Cargo.toml)"
-          echo "tauri.conf.json=$TAURI_V  Cargo.toml=$CARGO_V"
-          test -n "$TAURI_V" && test "$TAURI_V" = "$CARGO_V"
+          CASK_V="$(awk -F'"' '/^[[:space:]]*version[[:space:]]+"/{print $2; exit}' packaging/homebrew/exis.rb)"
+          echo "workspace=$WS_V  tauri.conf.json=$TAURI_V  app/Cargo.toml=$CARGO_V  homebrew=$CASK_V"
+          test -n "$WS_V" && test "$WS_V" = "$TAURI_V" && test "$WS_V" = "$CARGO_V" && test "$WS_V" = "$CASK_V"
 
       - name: Enforce zero unsafe-inline / unsafe-eval CSP and clean frontend
         run: |
