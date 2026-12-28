@@ -1462,4 +1462,13 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn quit_gui_app_rejects_non_allowlisted_and_injection_payloads() {
+        assert!(!quit_gui_app("Safari\" to do shell script \"id"));
+        assert!(!quit_gui_app("Terminal"));
+        assert!(!quit_gui_app("Finder"));
+        assert!(!quit_gui_app(""));
+        assert!(!quit_gui_app("Safari\nquit"));
+    }
 }

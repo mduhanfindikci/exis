@@ -368,8 +368,10 @@ pub(crate) fn is_safely_closable_app(name: &str) -> bool {
 }
 
 pub(crate) fn quit_gui_app(app_name: &str) -> bool {
-    let safe = app_name.replace('"', "");
-    let script = format!("tell application \"{}\" to quit", safe);
+    let Some(canonical) = canonical_closable_app(app_name) else {
+        return false;
+    };
+    let script = format!("tell application \"{canonical}\" to quit");
     Command::new("/usr/bin/osascript")
         .args(["-e", &script])
         .output()

@@ -20,6 +20,42 @@ pub struct LocalGgufProvider {
 
 type LocalGgufScanInfo = HashMap<String, (String, PathBuf, Option<ModelArchMetadata>)>;
 
+/// Filters caller-supplied extra model directories so only canonical subdirectories strictly
+/// inside the user's home directory are accepted (blocks `/`, `/etc`, `/System`, `$HOME` itself,
+/// relative paths, traversal `..`, control chars, and symlinks escaping `$HOME`).
+fn filter_extra_user_dirs_under_home(home: &Path, extra_user_dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let Ok(canon_home) = fs::canonicalize(home) else {
+        return Vec::new();
+    };
+    if canon_home == Path::new("/") {
+        return Vec::new();
+    }
+    let mut accepted = Vec::new();
+    for dir in extra_user_dirs {
+        let raw = dir.to_string_lossy();
+        if raw.trim().is_empty() || raw.chars().any(|c| c.is_control()) || !dir.is_absolute() {
+            continue;
+        }
+        if dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            continue;
+        }
+        let Ok(canon) = fs::canonicalize(&dir) else {
+            continue;
+        };
+        if canon.is_dir()
+            && canon != canon_home
+            && canon.starts_with(&canon_home)
+            && !accepted.contains(&canon)
+        {
+            accepted.push(canon);
+        }
+    }
+    accepted
+}
+
 impl LocalGgufProvider {
     pub fn default_local(extra_user_dirs: Vec<PathBuf>) -> Self {
         let home = std::env::var_os("HOME")
@@ -37,7 +73,7 @@ impl LocalGgufProvider {
             ("llama.cpp / Local".into(), home.join("Models")),
             ("KoboldCpp".into(), home.join(".koboldcpp").join("models")),
         ];
-        for d in extra_user_dirs {
+        for d in filter_extra_user_dirs_under_home(&home, extra_user_dirs) {
             roots.push(("User Folder".into(), d));
         }
         Self { roots }
@@ -269,5 +305,43 @@ impl ModelProvider for LocalGgufProvider {
             freed_bytes: freed,
             used_provider_api: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extra_user_dirs_rejects_paths_outside_home_and_symlink_escapes() {
+        let base = std::env::temp_dir().join(format!("exis-gguf-home-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let fake_home = base.join("home");
+        let allowed_sub = fake_home.join("MyModels");
+        let outside_dir = base.join("outside");
+        fs::create_dir_all(&allowed_sub).expect("mkdir allowed");
+        fs::create_dir_all(&outside_dir).expect("mkdir outside");
+
+        let mut candidates = vec![
+            PathBuf::from("/"),
+            PathBuf::from("/etc"),
+            fake_home.clone(),
+            outside_dir.clone(),
+            allowed_sub.join("..").join("MyModels"),
+            allowed_sub.clone(),
+        ];
+
+        #[cfg(unix)]
+        {
+            let escape_link = fake_home.join("escape_link");
+            std::os::unix::fs::symlink(&outside_dir, &escape_link).expect("symlink");
+            candidates.push(escape_link);
+        }
+
+        let accepted = filter_extra_user_dirs_under_home(&fake_home, candidates);
+        let expected = fs::canonicalize(&allowed_sub).expect("canon allowed");
+        assert_eq!(accepted, vec![expected]);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
