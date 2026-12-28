@@ -1,5 +1,35 @@
 # Changelog
 
+All notable changes to EXIS are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.6.0] - 2026-12-27
+
+### Added
+- **Modular Cargo Workspace (`93.1% Rust`):** Re-architected EXIS into five reusable Rust crates (`exis-core`, `exis-macos`, `exis-providers`, `exis-bench`, `exis-ui`) paired with a thin Tauri v2 macOS shell.
+- **Native macOS System Settings Sidebar UI:** Replaced the horizontal top bar with a 204 px sidebar across 6 zero-root sections (`Overview`, `Models`, `Cleanup`, `AI Tuning`, `System`, `Diagnostics`), 3-card hero KPI strip, pure-Rust inline SVG 60-second sparklines (RAM % and CPU °C), downward-opening accordions for extra tools, and fluent Turkish & English localization.
+- **Single-Source Memory & Metal GPU Telemetry (`Metric<T>`):** Reads Mach `host_statistics64` directly with Apple Activity Monitor's formula `(Anonymous − Purgeable + Wired + Compressor) × page_size` and Metal `MTLDevice.recommendedMaxWorkingSetSize`, removing fake `0` fallbacks (`Value | Unavailable | Unsupported`).
+- **MacBook Battery Health:** Reads `AppleSmartBattery` cycle count, maximum capacity %, charge state, and adapter wattage via `Metric<T>` (cleanly omitted as `Unsupported` on desktop Mac mini / Studio).
+- **Universal Local AI Model Inventory & Interactive GGUF / MLX Calculator:** Unifies Ollama, LM Studio, MLX / Hugging Face Hub (`snapshots/` symlinks vs. `blobs/`), llama.cpp / Jan / GPT4All / KoboldCpp (GGUF/safetensors header-verified), and loopback OpenAI endpoints, with File Path Inspector (`Symlink → Target`), Fit Diagnosis (`Comfortable / Tight / Does Not Fit`), `4K–32K` GGUF Q4 vs. Apple MLX 4-bit calculator, and `PathGuard` + shared-blob `ref_count` safe/clean deletion.
+- **Zero-Root Cleanup Suite (`Cleanup`):** Scans allowlisted developer/AI caches (Xcode DerivedData, DeviceSupport/Simulators, Homebrew, Cargo, npm/pnpm/Yarn, pip/uv, temporary AI transfer caches, Chrome/VS Code/Cursor), 500 MB+ Large Files (`~/Downloads`, `~/Desktop`), Application Leftovers (`/Applications/*.app` → `~/Library`), and the single-source `ExisPaths` **Zero-Leftover EXIS Uninstaller** — strictly `PathGuard`-validated and macOS Trash-only.
+- **AI Tuning, Live Prompt Lab & Centralized Atomic Rollback:** Five speed/low-token presets, advanced Ollama settings & service controls, `exis-bench` live custom prompt + response preview + Before/After `tok/s`, TTFT, GPU %, and swap comparison, backed by `TransactionEngine` (`0700` SHA-256 backups, atomic `rename`, health-check rollback, active rollback stack in `journal.jsonl`).
+- **User Startup Manager (`~/Library/LaunchAgents`):** Safe, reversible enable/disable control strictly for user-owned LaunchAgents (rejecting symlinks and `com.apple.*`), recorded in `TransactionEngine`.
+- **30-Second Read-Only Onboarding:** Zero-root Hardware Mirror displaying real RAM, Metal GPU budget, recommended model size class, and primary finding on first launch.
+
+### Changed
+- Capped Apple Silicon CPU sensor labels to exact physical core counts (`sysctl hw.perflevel0/1.physicalcpu`) plus `CPU Die Peak` and localized sensor display names in Turkish.
+- Supported desktop `Ollama.app` profile tuning via SHA-256 tracked `ollama-env.json` + `/bin/launchctl setenv` when no Ollama `LaunchAgent` plist is installed.
+- Expanded automated workspace test suite to **99 unit tests** across all crates (`exis`, `exis-fan-helper`, `exis-core`, `exis-macos`, `exis-providers`, `exis-bench`, `exis-ui`).
+
+### Security
+- **Permanently disabled legacy `setuid` (`4750` / `4755`) fan helper installation and all manual `set`/`watch` AppleSMC write paths** fail-closed across UI, Tauri IPC, Rust backend, helper CLI, and bundler (superseding the opt-in `4750` path from v2.5.1). Retained passive detection and explicitly confirmed **Restore Automatic** / **Remove Legacy Helper** recovery for pre-existing installations; documented permanent Developer ID `SMAppService` + XPC design in `docs/SECURITY_DAEMON_RFC.md`.
+- Hardened `build-exis.sh` to strip any non-main workspace executables from `EXIS.app/Contents/MacOS/` before inside-out signing and verify fail-closed that only `exis` is bundled alongside sealed `LICENSE`, `THIRD_PARTY_LICENSES.md`, `PRIVACY.md`, and `TERMS.md`.
+- Marked all internal workspace crates `publish = false` and configured `deny.toml` (`allow-wildcard-paths = true`) so `cargo-deny` passes strictly while denying registry wildcards.
+
+### Removed
+- Removed the dedicated `Fan` tab, tray fan entries, and menu bar fan RPM toggle in favor of the zero-root `Cleanup` suite and folded hardware temperature accordions under `Overview`.
+
 ## [2.5.1] - 2026-12-23
 
 ### Hardened Local Fan Control (Opt-In)
@@ -128,10 +158,6 @@
 - `scripts/verify-telemetry.sh`: Zero-root native macOS `sysctl`/`vm_stat` cross-check script.
 - `COMPATIBILITY.md`: Transparent Apple Silicon hardware verification matrix (M1–M4).
 
-All notable changes to EXIS are documented in this file.
-
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
 ## [2.0.0] - 2026-12-20
 
 ### Added
@@ -145,3 +171,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - Full English and Turkish localization across all 6 tabs and native macOS menus.
 - Graceful adaptation for fanless Apple Silicon Macs (read-only zero-fan mode).
+
+[2.6.0]: https://github.com/mduhanfindikci/exis/compare/v2.5.1...v2.6.0
+[2.5.1]: https://github.com/mduhanfindikci/exis/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/mduhanfindikci/exis/compare/v2.4.4...v2.5.0
+[2.4.4]: https://github.com/mduhanfindikci/exis/compare/v2.4.3...v2.4.4
+[2.4.3]: https://github.com/mduhanfindikci/exis/compare/v2.4.2...v2.4.3
+[2.4.2]: https://github.com/mduhanfindikci/exis/compare/v2.4.1...v2.4.2
+[2.4.1]: https://github.com/mduhanfindikci/exis/compare/v2.4.0...v2.4.1
+[2.4.0]: https://github.com/mduhanfindikci/exis/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/mduhanfindikci/exis/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/mduhanfindikci/exis/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/mduhanfindikci/exis/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/mduhanfindikci/exis/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/mduhanfindikci/exis/releases/tag/v2.0.0
