@@ -4,7 +4,7 @@ Every file and directory managed by EXIS is defined in a single source of truth:
 
 ## 1. In-App Zero-Leftover Uninstaller (Recommended)
 
-1. Open **Preferences → Completely Uninstall EXIS (Zero Leftovers) → Open Uninstall Preview...**
+1. Open **Cleanup → Completely Uninstall EXIS → Preview Removal...** (`Temizlik → EXIS'i Tamamen Kaldır → Kaldırma Önizlemesi...`).
 2. Review the transparent three-step summary:
    - **Step 1 (Optional, enabled by default):** Restores any Ollama/AI configuration files edited by EXIS back to their SHA-256 verified original backups.
    - **Step 2 (Protected User AI Data):** Your local model directories (`~/.ollama`, `~/.lmstudio`, `~/.cache/huggingface`, `~/Models`, `~/jan`) are listed separately as **Protected** and are **never deleted** by the EXIS uninstaller.

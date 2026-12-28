@@ -40,11 +40,11 @@ Exactly **one** finding card is highlighted based on strict priority:
    - Primary CTA: **"Inspect Model Map & Speed Advice"**.
 3. **Scenario C — Clean Mac / No Local AI Engines Yet (Priority #3):**
    - Calm guidance tailored to their real GPU budget: `No local AI runtime detected yet. With your ~Y GB GPU budget, 8B–14B (Q4) models are a comfortable starting point.`
-   - Primary CTA: **"View Setup Guide"** or **"Open Cockpit"**.
+   - Primary CTA: **"Get Started"** (`Başla`) or **"Cleanup →"** (`Temizlik →`).
 
-### Phase 4: `20–30s` — Clean Exit into Cockpit
-- Always show one clear primary action button + one quiet secondary link: **"Go straight to Cockpit"** (`Doğrudan Kokpit'e geç`).
-- Onboarding is shown once on first launch (can be re-opened from Preferences if desired) and persists completion locally in `~/.config/exis/config.json`.
+### Phase 4: `20–30s` — Clean Exit into Overview
+- Always show one clear primary action button + one quiet skip button.
+- Onboarding is shown once on first launch (can be re-opened from **System → Hardware Summary**) and persists completion locally in `~/.config/exis/config.json`.
 
 ---
 

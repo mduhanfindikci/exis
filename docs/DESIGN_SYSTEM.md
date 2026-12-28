@@ -59,20 +59,24 @@ Colors exist solely for hierarchy and real semantic state — never decoration:
 
 ## 5. Information Hierarchy (3-Second Rule)
 
-### Fixed Navigation Order (6 Tabs)
-1. **Kokpit** (`Cockpit`)
-2. **Modeller** (`Models`)
-3. **AI Ayarları** (`AI Settings`)
-4. **Fan** (`Fan`)
-5. **Tercihler** (`Preferences`)
-6. **Debug** (`Debug`)
+### Native macOS System Settings Sidebar Order (6 Sections)
+- **Workspace (`Çalışma Alanı`):**
+  1. **Overview** (`Genel Bakış`)
+  2. **Models** (`Modeller`)
+  3. **Cleanup** (`Temizlik`)
+  4. **AI Tuning** (`Yapay Zeka`)
+- **Management (`Yönetim`):**
+  5. **System** (`Sistem`)
+  6. **Diagnostics** (`Tanı`)
 
-### Cockpit Reading Order (Within 3 Seconds)
-When Cockpit opens, the user's eye MUST read in strict order:
-1. **Memory Status** (Real Used / Real Free / Total + Memory Pressure badge)
-2. **Loaded Model** (Active model + footprint, or calm idle state)
-3. **Thermal Status** (Chip temperature + thermal state; fan RPM or `Passive Cooling` on fanless Macs)
-4. **Single Top Alert + Single Clear Action** (if any — e.g., legacy setuid helper security warning, swap thrashing warning, or clean healthy state)
+Each section opens with a calm Page Header (title + single-line subtitle + primary action) and keeps normal daily use uncluttered at the top while folding advanced/extra tools into downward-opening accordions (`<details class="acc-group">`).
+
+### Overview Reading Order (Within 3 Seconds)
+When Overview opens, the user's eye MUST read in strict order:
+1. **3-Card Hero Strip:** **Memory** (real Used / Free / Swap / Metal GPU budget + 60s sparkline) · **Thermal** (CPU °C + 60s sparkline + GPU + MacBook Battery if present) · **Storage** (free SSD + Cleanup shortcut)
+2. **Active Models & Top Memory Consumers:** Loaded local AI models + top 5 memory apps
+3. **Folded Hardware Details:** Categorized temperature sensors (`CPU`, `GPU`, `System`, `SSD`) collapsed cleanly by default
+4. **Top Security Banner (Conditional):** Displayed automatically if a legacy pre-v2.5 setuid helper is detected on disk
 
 ---
 
