@@ -3,6 +3,7 @@
 pub mod kv_estimator;
 pub mod memory;
 pub mod metric;
+pub mod net;
 pub mod optimizer;
 pub mod path_guard;
 pub mod ref_count;
@@ -18,6 +19,7 @@ pub use kv_estimator::{
 };
 pub use memory::{compute_memory, compute_reclaimed_bytes, MemoryBreakdown, RawVmCounters};
 pub use metric::Metric;
+pub use net::is_strictly_loopback_url;
 pub use optimizer::{
     builtin_optimization_profiles, recommend_optimizations, AdviceSeverity,
     MeasuredRuntimeSnapshot, OptimizationAdvice, OptimizationProfile, ProfileId,

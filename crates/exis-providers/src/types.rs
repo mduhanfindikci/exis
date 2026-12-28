@@ -139,21 +139,9 @@ pub fn read_bounded_body(
 }
 
 /// Validates that a local endpoint host is strictly loopback (`127.0.0.1`, `localhost`, `[::1]`).
+/// Delegates to the single hardened implementation in `exis-core`.
 pub fn is_strictly_loopback_url(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    let rest = if let Some(r) = lower.strip_prefix("http://") {
-        r
-    } else if let Some(r) = lower.strip_prefix("https://") {
-        r
-    } else {
-        return false;
-    };
-    let host_port = rest.split('/').next().unwrap_or("");
-    if let Some(after) = host_port.strip_prefix("[::1]") {
-        return after.is_empty() || after.starts_with(':');
-    }
-    let host = host_port.split(':').next().unwrap_or("");
-    host == "127.0.0.1" || host == "localhost"
+    exis_core::is_strictly_loopback_url(url)
 }
 
 pub fn file_mtime_epoch(path: &std::path::Path) -> Option<u64> {
@@ -183,5 +171,11 @@ mod tests {
             "https://api.openai.com/v1/models"
         ));
         assert!(!is_strictly_loopback_url("http://192.168.1.50:11434"));
+        assert!(!is_strictly_loopback_url(
+            "http://127.0.0.1:80@evil.com/v1/models"
+        ));
+        assert!(!is_strictly_loopback_url(
+            "http://localhost@evil.com/v1/models"
+        ));
     }
 }
