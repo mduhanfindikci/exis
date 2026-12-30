@@ -23,7 +23,7 @@ Only hardware models tested directly on physical silicon by the maintainer appea
 | **MacBook Pro 14" / 16"** | M1–M5+ (Base / Pro / Max) | Multi-fan `FNum` discovery (`Left Fan` / `Right Fan`) with per-fan `Metric<u32>` | `build_runtime_fan_readings`, `multi_fan_*` | **Not yet tested on device** |
 | **Mac Studio / Mac Pro** | M1–M5+ (Max / Ultra) | High core counts (up to 16 E-cores + 24 P-cores + 16 GPU clusters) discovered dynamically | `future_apple_silicon_unknown_keys_and_large_core_counts_never_panic` | **Not yet tested on device** |
 | **iMac 24"** | M1 / M3 / M4 / M5+ | Dynamic `#KEY` SMC + Metal `recommendedMaxWorkingSetSize` | `exis-core` + `exis-macos` | **Not yet tested on device** |
-| **macOS Releases** | macOS 13 (Ventura), 14 (Sonoma), 15 (Sequoia), 26, 27+ | `LSMinimumSystemVersion = 13.0`; CI builds & smoke-tests on GitHub Actions `macos-15` (`arm64`) | Automated CI `macos-15` + local macOS 26.7.4 | macOS 13 / 14 / 27+ **not yet tested on device** |
+| **macOS Releases** | macOS 13 (Ventura), 14 (Sonoma), 15 (Sequoia), 26, 27+ | `LSMinimumSystemVersion = 13.0`; CI builds & smoke-tests on GitHub Actions `macos-latest` (`arm64`) | Automated CI `macos-latest` (`macos-26`) + local macOS 26.7.4 | macOS 13 / 14 / 27+ **not yet tested on device** |
 
 > **Zero-Panic Guarantee:** Unknown future AppleSMC FourCC keys, missing or corrupt sensor values (`NaN`, out-of-range), missing `F*Mn`/`F*Mx` registers, and missing Metal devices degrade gracefully to `Metric::Unavailable(reason)` or `Metric::Unsupported` — never `panic!` and never fake `0`.
 

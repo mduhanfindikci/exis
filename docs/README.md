@@ -1,6 +1,6 @@
 # EXIS Documentation Index
 
-All project documentation organized by lifecycle status so contributors and users can immediately distinguish **active `v2.6.0` behavior** from **future RFCs** and **historical design records**.
+All project documentation organized by lifecycle status so contributors and users can immediately distinguish **active `v2.6.1` behavior** from **future RFCs** and **historical design records**.
 
 ---
 
@@ -12,11 +12,11 @@ All project documentation organized by lifecycle status so contributors and user
 
 ---
 
-## 2. Active Documentation (`v2.6.0`)
+## 2. Active Documentation (`v2.6.1`)
 
 | Document | Scope |
 | :--- | :--- |
-| [`docs/SPEC.md`](SPEC.md) | Current `v2.6.0` architecture, implemented data/safety contracts, and clear boundary vs. future RFCs |
+| [`docs/SPEC.md`](SPEC.md) | Current `v2.6.1` architecture, implemented data/safety contracts, and clear boundary vs. future RFCs |
 | [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) | Authoritative Apple Silicon hardware verification matrix (physically tested vs. unit-tested) and Activity Monitor comparison protocol |
 | [`docs/DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Apple HIG macOS System Settings sidebar design system, 8 px grid, semantic color tokens, accessibility, and anti-slop rules |
 | [`docs/ONBOARDING_SPEC.md`](ONBOARDING_SPEC.md) | 30-second zero-root read-only onboarding flow and permission hygiene contract |
@@ -37,11 +37,11 @@ All project documentation organized by lifecycle status so contributors and user
 
 ---
 
-## 4. Future Proposals / RFCs (Not Active in `v2.6.0`)
+## 4. Future Proposals / RFCs (Not Active in `v2.6.1`)
 
 | Document | Status |
 | :--- | :--- |
-| [`docs/SECURITY_DAEMON_RFC.md`](SECURITY_DAEMON_RFC.md) | **Design Approved — Inactive.** Gated on Apple Developer ID provisioning (`SMAppService` LaunchDaemon + XPC with audit-token code-signing verification). Fan write control remains disabled fail-closed in `v2.6.0`. |
+| [`docs/SECURITY_DAEMON_RFC.md`](SECURITY_DAEMON_RFC.md) | **Design Approved — Inactive.** Gated on Apple Developer ID provisioning (`SMAppService` LaunchDaemon + XPC with audit-token code-signing verification). Fan write control remains disabled fail-closed in `v2.6.1`. |
 
 ---
 

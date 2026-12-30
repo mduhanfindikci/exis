@@ -21,7 +21,7 @@ Apple Silicon Mac'lerde yerel LLM'ler ve geliştirici araçlarıyla çalışırk
 
 ---
 
-## Kurulum (v2.6.0)
+## Kurulum (v2.6.1)
 
 > **Sistem Gereksinimleri:** **macOS 13.0 (Ventura) veya üzeri**, yalnızca **Apple Silicon (`arm64` — M1, M2, M3, M4, M5+)**.
 >
@@ -42,13 +42,13 @@ brew update && brew upgrade --cask exis
 
 ### Seçenek 2 — Doğrudan İndirme (GitHub Releases)
 
-En güncel Apple Silicon disk kalıbını **[GitHub Releases (`v2.6.0`)](https://github.com/mduhanfindikci/exis/releases/latest)** sayfasından (`EXIS-v2.6.0-AppleSilicon.dmg`) indirip **EXIS.app** uygulamasını **Uygulamalar** klasörüne sürükle.
+En güncel Apple Silicon disk kalıbını **[GitHub Releases (`v2.6.1`)](https://github.com/mduhanfindikci/exis/releases/latest)** sayfasından (`EXIS-v2.6.1-AppleSilicon.dmg`) indirip **EXIS.app** uygulamasını **Uygulamalar** klasörüne sürükle.
 
 Bütünlük ve SLSA derleme doğrulaması:
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt
-gh attestation verify EXIS-v2.6.0-AppleSilicon.dmg --repo mduhanfindikci/exis
+gh attestation verify EXIS-v2.6.1-AppleSilicon.dmg --repo mduhanfindikci/exis
 ```
 
 > **İmzalama ve Gatekeeper Notu:** Mevcut sürümler yerel ad-hoc imzalıdır (henüz Apple Developer ID notarization yoktur). İlk açılışta macOS Gatekeeper uyarısı çıkarsa SHA-256 doğrulamasının ardından şu komutu çalıştırabilirsin:
@@ -61,7 +61,7 @@ gh attestation verify EXIS-v2.6.0-AppleSilicon.dmg --repo mduhanfindikci/exis
 ```bash
 git clone https://github.com/mduhanfindikci/exis.git
 cd exis
-./scripts/verify.sh   # Sürüm tutarlılığı + rustfmt + clippy (-D warnings) + 99 test
+./scripts/verify.sh   # Sürüm tutarlılığı + rustfmt + clippy (-D warnings) + 112 test
 ./build-exis.sh       # EXIS.app ve DMG paketini yerel dist/ klasörüne derler
 ```
 
@@ -73,7 +73,7 @@ Gerçek Apple Silicon ekran görüntüleri ve kısa tanıtım medyaları için r
 
 ---
 
-## v2.6.0 ile Çalışan Özellikler (6 Sıfır-Root Yan Menü Bölümü)
+## v2.6.1 ile Çalışan Özellikler (6 Sıfır-Root Yan Menü Bölümü)
 
 EXIS, **macOS Sistem Ayarları** yan menü düzeniyle, **Türkçe ve İngilizce**, Açık/Koyu tema, klavye kısayolları (`⌘1`–`⌘6`, `⌘,`, `⌘R`, `⌘W`) ve VoiceOver/ARIA desteğiyle gelir:
 
@@ -88,6 +88,6 @@ EXIS, **macOS Sistem Ayarları** yan menü düzeniyle, **Türkçe ve İngilizce*
 
 ## Mimari, Güvenlik ve Dokümantasyon
 
-- **Kod tabanı:** Modüler Cargo Workspace (**%93,1 Rust** — `18.021 / 19.354` satır), katı CSP, sıfır üretim `.unwrap()`/`.expect()` ve yalnızca `127.0.0.1` yerel ağ erişimi.
+- **Kod tabanı:** Modüler Cargo Workspace (**%92,4 Rust** — `19.674 / 21.299` satır), katı CSP, sıfır üretim `.unwrap()`/`.expect()` ve yalnızca `127.0.0.1` yerel ağ erişimi.
 - **Belgeler:** [`docs/README.md`](docs/README.md), [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), [`docs/SPEC.md`](docs/SPEC.md), [`docs/UNINSTALL.md`](docs/UNINSTALL.md), [`PRIVACY.md`](PRIVACY.md), [`TERMS.md`](TERMS.md), [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Lisans:** MIT License ([`LICENSE`](LICENSE), [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)).

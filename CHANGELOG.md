@@ -4,6 +4,21 @@ All notable changes to EXIS are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-30
+
+### Security
+- **Loopback HTTP & Client Bounds (`exis-core::net`):** Centralized loopback-only HTTP URL validation (`127.0.0.1`, `localhost`, `[::1]`) and hardened local HTTP clients (`max_redirects(0)`, `proxy(None)`, and bounded response body reads: `4 MiB` in `exis-bench`, `1 MiB` in `exis-providers`, and `512 KiB` in Tauri commands).
+- **Scoped Model Directories, App Quit Allowlist & Release Path Remapping:** Scoped custom `extra_model_dirs` scanning to canonical non-symlink directories inside `$HOME`, strictly allowlisted `quit_gui_app` against AppleScript injection payloads, and remapped release build source paths (`--remap-path-prefix`) in `build-exis.sh`.
+
+### Fixed
+- **Atomic Transactions, Mode Preservation & `launchctl` Rollback Resync:** Added a monotonic sequence counter to `tx_id`, backup filenames, and atomic temp files to prevent same-second `EEXIST` collisions; recorded and restored pre-existing Unix permissions (`pre_mode`, defaulting sensitive JSON files to `0o600`); populated full reverted diffs on user rollbacks; and resynchronized `/bin/launchctl` on `launch-agents-state.json` rollback and zero-leftover uninstall without restarting Ollama unnecessarily (strictly scoped to the real user `$HOME`).
+- **Telemetry Sparklines & Async Render Ordering:** Unified periodic background sampling with cached Apple Silicon GPU utilization and CPU-priority sensor selection (`CPU Core Average` → `CPU` category), removed duplicate sparkline pushes during UI renders, and added a monotonic `renderSeq` guard in `app.js` to drop stale out-of-order async UI updates.
+- **Full EN/TR Localization, Accessibility & Keyboard UX:** Completed English/Turkish parity across all 6 tabs, all 5 modals (syncing `document.documentElement.lang` dynamically), memory pressure labels, ARIA labels, and empty LaunchAgent program names; added macOS keyboard shortcuts (`⌘1`–`⌘6`, `⌘R`, `⌘,`, `⌘W`, `Esc`) with editable/modal guards and focus restoration, `@media (prefers-reduced-motion: reduce)`, and unclipped `:focus-visible` focus rings.
+
+### Changed
+- **CI, Release & Packaging Hygiene:** Pointed Dependabot Cargo monitoring to the workspace root (`/`), upgraded `build-exis.sh` to enforce all 4 version manifests plus `EXIS_RELEASE_TAG` / `GITHUB_REF_NAME` tag matching, switched CI and Release default macOS runners to `macos-latest` (`arm64`) while removing retired `macos-14` (keeping `macos-26` and `macos-15` dispatch fallbacks), added PR-only concurrency cancellation and `PRIVACY.md` / `TERMS.md` bundle & DMG assertions in CI, and added `~/Library/Application Support/EXIS` to `packaging/homebrew/exis.rb` `zap trash:`.
+- Expanded automated workspace test suite to **112 unit tests** across all crates (`exis`, `exis-fan-helper`, `exis-core`, `exis-macos`, `exis-providers`, `exis-bench`, `exis-ui`).
+
 ## [2.6.0] - 2026-12-27
 
 ### Added
@@ -172,6 +187,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Full English and Turkish localization across all 6 tabs and native macOS menus.
 - Graceful adaptation for fanless Apple Silicon Macs (read-only zero-fan mode).
 
+[2.6.1]: https://github.com/mduhanfindikci/exis/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/mduhanfindikci/exis/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/mduhanfindikci/exis/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/mduhanfindikci/exis/compare/v2.4.4...v2.5.0
