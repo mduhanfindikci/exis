@@ -12,16 +12,16 @@
   <!-- MODAL 1: SELECTIVE MEMORY CLEAN (UNCHECKED DEFAULTS) -->
   <div id="cleanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cleanModalTitle">
     <div class="modal">
-      <h3 id="cleanModalTitle">Belleği Rahatlat</h3>
-      <p class="muted" id="cleanModalDesc">Kapatmak istediğin uygulamaları seç. Başlangıçta hiçbiri seçili değildir.</p>
+      <h3 id="cleanModalTitle" data-i18n="clean_title">Belleği Rahatlat</h3>
+      <p class="muted" id="cleanModalDesc" data-i18n="clean_desc">Kapatmak istediğin uygulamaları seç. Başlangıçta hiçbiri seçili değildir.</p>
       <div class="modal-box" id="cleanModalList"></div>
       <label class="chk-row">
         <input type="checkbox" id="cleanUnloadModels" />
-        <span id="cleanUnloadLbl">Bellekteki açık yapay zeka modellerini de kapat</span>
+        <span id="cleanUnloadLbl" data-i18n="clean_unload_lbl">Bellekteki açık yapay zeka modellerini de kapat</span>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
-        <button type="button" class="btn primary" data-action="confirm-clean">Seçilenleri Kapat</button>
+        <button type="button" class="btn" data-action="close-modals" data-i18n="btn_cancel">Vazgeç</button>
+        <button type="button" class="btn primary" data-action="confirm-clean" data-i18n="clean_confirm">Seçilenleri Kapat</button>
       </div>
     </div>
   </div>
@@ -29,12 +29,12 @@
   <!-- MODAL 2: LEGACY 4750 FAN HELPER REMOVAL -->
   <div id="removeHelperModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="removeHelperTitle">
     <div class="modal">
-      <h3 id="removeHelperTitle">Eski Fan Yardımcısını Kaldır</h3>
-      <p class="muted" id="removeHelperDesc">Eski setuid yardımcı dosyası kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
+      <h3 id="removeHelperTitle" data-i18n="helper_title">Eski Fan Yardımcısını Kaldır</h3>
+      <p class="muted" id="removeHelperDesc" data-i18n="helper_desc">Eski setuid yardımcı dosyası kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.</p>
       <div class="modal-box" id="removeHelperDetails"></div>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">İptal</button>
-        <button type="button" class="btn danger" data-action="confirm-remove-helper">Onayla ve Kaldır</button>
+        <button type="button" class="btn" data-action="close-modals" data-i18n="btn_cancel">Vazgeç</button>
+        <button type="button" class="btn danger" data-action="confirm-remove-helper" data-i18n="helper_confirm">Onayla ve Kaldır</button>
       </div>
     </div>
   </div>
@@ -42,16 +42,16 @@
   <!-- MODAL 3: SAFE / DOUBLE-CONFIRMED CLEAN MODEL DELETE -->
   <div id="modelDeleteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modelDeleteTitle">
     <div class="modal">
-      <h3 id="modelDeleteTitle">Model Silme Onayı</h3>
+      <h3 id="modelDeleteTitle" data-i18n="delete_title">Model Silme Onayı</h3>
       <p class="muted" id="modelDeleteDesc"></p>
       <div class="modal-box" id="modelDeletePlanBox"></div>
       <label class="chk-row" id="modelDeleteSecondWrap">
         <input type="checkbox" id="modelDeleteSecondChk" />
-        <span id="modelDeleteSecondLbl">Kalıcı silmeyi ikinci kez onaylıyorum (diğer modellerin kullandığı ortak dosyalar korunur)</span>
+        <span id="modelDeleteSecondLbl" data-i18n="delete_second_lbl">Kalıcı silmeyi ikinci kez onaylıyorum (diğer modellerin kullandığı ortak dosyalar korunur)</span>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">İptal</button>
-        <button type="button" class="btn danger" data-action="confirm-model-delete">Onayla ve Sil</button>
+        <button type="button" class="btn" data-action="close-modals" data-i18n="btn_cancel">Vazgeç</button>
+        <button type="button" class="btn danger" id="modelDeleteConfirmBtn" data-action="confirm-model-delete" data-i18n="delete_confirm">Onayla ve Sil</button>
       </div>
     </div>
   </div>
@@ -59,20 +59,20 @@
   <!-- MODAL 4: ZERO-LEFTOVER EXIS UNINSTALLER -->
   <div id="uninstallModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uninstallTitle">
     <div class="modal">
-      <h3 id="uninstallTitle">EXIS'i Tamamen Kaldır</h3>
-      <p class="muted" id="uninstallDesc">Yalnızca EXIS dosyaları temizlenir. Kendi modellerin ve Ollama/LM Studio kurulumların korunur.</p>
+      <h3 id="uninstallTitle" data-i18n="uninstall_title">EXIS'i Tamamen Kaldır</h3>
+      <p class="muted" id="uninstallDesc" data-i18n="uninstall_desc">Yalnızca EXIS dosyaları temizlenir. Kendi modellerin ve Ollama/LM Studio kurulumların korunur.</p>
       <div class="modal-box" id="uninstallPlanBox"></div>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRestoreTx" checked />
-        <span>Değiştirilen ayarları ilk haline döndür</span>
+        <span data-i18n="uninstall_restore_lbl">Değiştirilen ayarları ilk haline döndür</span>
       </label>
       <label class="chk-row">
         <input type="checkbox" id="uninstallRemoveApp" />
-        <span>EXIS uygulamasını da Çöp Sepeti'ne taşı</span>
+        <span data-i18n="uninstall_remove_app_lbl">EXIS uygulamasını da Çöp Sepeti'ne taşı</span>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
-        <button type="button" class="btn danger" data-action="confirm-uninstall">Onayla ve Kaldır</button>
+        <button type="button" class="btn" data-action="close-modals" data-i18n="btn_cancel">Vazgeç</button>
+        <button type="button" class="btn danger" data-action="confirm-uninstall" data-i18n="uninstall_confirm">Onayla ve Kaldır</button>
       </div>
     </div>
   </div>
@@ -80,12 +80,12 @@
   <!-- MODAL 5: CONFIRMED TRASH-ONLY STORAGE CLEANUP -->
   <div id="storageTrashModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="storageTrashTitle">
     <div class="modal">
-      <h3 id="storageTrashTitle">Çöp Sepeti'ne Taşı</h3>
-      <p class="muted" id="storageTrashDesc">Bu öğeler kalıcı olarak silinmez, yalnızca macOS Çöp Sepeti'ne taşınır.</p>
+      <h3 id="storageTrashTitle" data-i18n="trash_title">Çöp Sepeti'ne Taşı</h3>
+      <p class="muted" id="storageTrashDesc" data-i18n="trash_desc">Bu öğeler kalıcı olarak silinmez, yalnızca macOS Çöp Sepeti'ne taşınır.</p>
       <div class="modal-box" id="storageTrashList"></div>
       <div class="modal-actions">
-        <button type="button" class="btn" data-action="close-modals">Vazgeç</button>
-        <button type="button" class="btn danger" data-action="confirm-storage-trash">Çöp Sepeti'ne Taşı</button>
+        <button type="button" class="btn" data-action="close-modals" data-i18n="btn_cancel">Vazgeç</button>
+        <button type="button" class="btn danger" data-action="confirm-storage-trash" data-i18n="trash_confirm">Çöp Sepeti'ne Taşı</button>
       </div>
     </div>
   </div>

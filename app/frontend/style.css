@@ -90,6 +90,22 @@ html, body {
   outline-offset: 2px;
 }
 
+.nav-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.nav-btn.active:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -3px;
+}
+
+.acc-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
+}
+
 .app-shell {
   height: 100vh;
   width: 100%;
@@ -600,4 +616,17 @@ html, body {
   padding: 6px 14px 12px;
   background: var(--bg-control);
   border-top: 1px solid var(--hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .acc-title::before {
+    transition: none;
+  }
 }
