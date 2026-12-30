@@ -7,13 +7,20 @@ TAURI_DIR="$APP_DIR/src-tauri"
 DIST_DIR="$ROOT_DIR/dist"
 ENTITLEMENTS="$TAURI_DIR/Entitlements.plist"
 
-TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' "$TAURI_DIR/tauri.conf.json")"
+WS_VERSION="$(awk -F'"' '/^\[workspace\.package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
 CARGO_VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' "$TAURI_DIR/Cargo.toml")"
-if [ -z "$TAURI_VERSION" ] || [ "$TAURI_VERSION" != "$CARGO_VERSION" ]; then
-  echo "ERROR: Version mismatch (tauri.conf.json=$TAURI_VERSION, Cargo.toml=$CARGO_VERSION)" >&2
+TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' "$TAURI_DIR/tauri.conf.json")"
+CASK_VERSION="$(awk -F'"' '/^[[:space:]]*version[[:space:]]+"/{print $2; exit}' "$ROOT_DIR/packaging/homebrew/exis.rb")"
+if [ -z "$WS_VERSION" ] || [ "$WS_VERSION" != "$CARGO_VERSION" ] || [ "$WS_VERSION" != "$TAURI_VERSION" ] || [ "$WS_VERSION" != "$CASK_VERSION" ]; then
+  echo "ERROR: Version mismatch (Cargo.toml=$WS_VERSION, app/src-tauri/Cargo.toml=$CARGO_VERSION, tauri.conf.json=$TAURI_VERSION, homebrew=$CASK_VERSION)" >&2
   exit 1
 fi
-if [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+if [ -n "${EXIS_RELEASE_TAG:-}" ]; then
+  if [ "${EXIS_RELEASE_TAG}" != "v${TAURI_VERSION}" ]; then
+    echo "ERROR: Release tag ($EXIS_RELEASE_TAG) does not match app version (v$TAURI_VERSION)" >&2
+    exit 1
+  fi
+elif [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
   TAG_VERSION="${GITHUB_REF_NAME#v}"
   if [ "$TAG_VERSION" != "$TAURI_VERSION" ]; then
     echo "ERROR: Release tag ($GITHUB_REF_NAME) does not match app version ($TAURI_VERSION)" >&2

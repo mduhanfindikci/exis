@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   rust-check:
     name: Test, Clippy & Build (Apple Silicon)
@@ -107,9 +111,13 @@ jobs:
           test ! -e "$APP_BUNDLE/Contents/MacOS/exis-fan-helper"
           test -f "$APP_BUNDLE/Contents/Resources/LICENSE"
           test -f "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_LICENSES.md"
+          test -f "$APP_BUNDLE/Contents/Resources/PRIVACY.md"
+          test -f "$APP_BUNDLE/Contents/Resources/TERMS.md"
           test -f "$MOUNT_DIR/LICENSE"
           test -f "$MOUNT_DIR/THIRD_PARTY_LICENSES.md"
-          echo "OK: Bundle, imza, entitlements, lisans dosyaları, macOS 13.0 minimum, arm64 mimari ve legacy helper yokluğu doğrulandı."
+          test -f "$MOUNT_DIR/PRIVACY.md"
+          test -f "$MOUNT_DIR/TERMS.md"
+          echo "OK: Bundle, imza, entitlements, yasal/lisans dosyaları, macOS 13.0 minimum, arm64 mimari ve legacy helper yokluğu doğrulandı."
 
           rm -rf /tmp/EXIS-smoke.app
           cp -R "$APP_BUNDLE" /tmp/EXIS-smoke.app

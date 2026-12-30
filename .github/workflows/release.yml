@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build & publish (e.g. v2.4.2)"
+        description: "Existing release tag to build & publish (e.g. v2.6.1)"
         required: true
         type: string
       runner:
@@ -81,6 +81,7 @@ jobs:
 
       - name: Build bundle, sign, notarize (if configured), DMG & SHA-256 checksums
         env:
+          EXIS_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
