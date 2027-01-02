@@ -21,7 +21,7 @@ Running local LLMs and developer tools on Apple Silicon Macs creates three every
 
 ---
 
-## Install (v2.6.0)
+## Install (v2.6.1)
 
 > **System Requirements:** **macOS 13.0 (Ventura) or later** on **Apple Silicon (`arm64` — M1, M2, M3, M4, M5+)**.
 >
@@ -42,13 +42,13 @@ brew update && brew upgrade --cask exis
 
 ### Option 2 — Direct Download (GitHub Releases)
 
-Download the latest Apple Silicon disk image directly from **[GitHub Releases (`v2.6.0`)](https://github.com/mduhanfindikci/exis/releases/latest)** (`EXIS-v2.6.0-AppleSilicon.dmg`) and drag **EXIS.app** to **Applications**.
+Download the latest Apple Silicon disk image directly from **[GitHub Releases (`v2.6.1`)](https://github.com/mduhanfindikci/exis/releases/latest)** (`EXIS-v2.6.1-AppleSilicon.dmg`) and drag **EXIS.app** to **Applications**.
 
 Verify download integrity and SLSA Build Provenance:
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt
-gh attestation verify EXIS-v2.6.0-AppleSilicon.dmg --repo mduhanfindikci/exis
+gh attestation verify EXIS-v2.6.1-AppleSilicon.dmg --repo mduhanfindikci/exis
 ```
 
 > **Signing & Gatekeeper Note:** Public builds are currently ad-hoc signed (not yet Apple Developer ID notarized). If macOS Gatekeeper prompts on first launch, clear quarantine after verifying the SHA-256 checksum above:
@@ -63,7 +63,7 @@ Prerequisites: Apple Silicon Mac (macOS 13.0+), Rust (`rustup`), Xcode Command L
 ```bash
 git clone https://github.com/mduhanfindikci/exis.git
 cd exis
-./scripts/verify.sh   # Version consistency + rustfmt + clippy (-D warnings) + 99 workspace tests
+./scripts/verify.sh   # Version consistency + rustfmt + clippy (-D warnings) + 112 workspace tests
 ./build-exis.sh       # Builds EXIS.app and DMG locally into dist/
 ```
 
@@ -73,15 +73,15 @@ cd exis
 
 Real Apple Silicon screenshots and walkthrough media live in [`assets/screenshots/`](assets/screenshots/README.md).
 
-*(Media captures for v2.6.0 are tracked in [`assets/screenshots/README.md`](assets/screenshots/README.md) and will be embedded directly here once uploaded.)*
+*(Media captures for v2.6.1 are tracked in [`assets/screenshots/README.md`](assets/screenshots/README.md) and will be embedded directly here once uploaded.)*
 
 ---
 
-## What Ships Today (v2.6.0)
+## What Ships Today (v2.6.1)
 
 EXIS uses a native **macOS System Settings sidebar** layout organized into 6 zero-root sections, available in **English** and **Turkish** with Light & Dark modes, keyboard shortcuts (`⌘1`–`⌘6`, `⌘,`, `⌘R`, `⌘W`), and ARIA semantics:
 
-| Section | Active Capabilities in v2.6.0 |
+| Section | Active Capabilities in v2.6.1 |
 | :--- | :--- |
 | **Overview** (`Genel Bakış`) | 3-card hero strip (**Memory**, **Thermal**, **Storage**) with pure-Rust inline SVG 60-second sparklines, Mach `host_statistics64` RAM + Metal GPU working set, automatic MacBook Battery Health (`AppleSmartBattery`, cleanly omitted on desktop Macs), active local AI engines, selective RAM cleaner, top memory apps, and downward-opening temperature sensor accordions (`CPU`, `GPU`, `System`, `SSD`). |
 | **Models** (`Modeller`) | Unified local inventory for **Ollama**, **LM Studio**, **MLX / Hugging Face Hub**, **llama.cpp / Jan / GPT4All / KoboldCpp** (verified via GGUF/safetensors headers), and loopback OpenAI endpoints. Downward accordions for **File Locations** (`Symlink → Target`, Reveal in Finder, Copy Path) and **Memory Fit & Context Calculator** (**Comfortable / Tight / Does Not Fit** + **GGUF Q4 vs. Apple MLX 4-bit** matrix across `4K–32K`). Safe Delete (Ollama API / macOS Trash) & double-confirmed Clean Delete (`PathGuard` + `ref_count`). |
@@ -102,7 +102,7 @@ EXIS uses a native **macOS System Settings sidebar** layout organized into 6 zer
 
 ## Architecture
 
-EXIS is a modular Cargo workspace (**93.1% Rust** — `18,021` of `19,354` lines across `crates/`, `app/src-tauri/src/`, and `app/frontend/`):
+EXIS is a modular Cargo workspace (**92.4% Rust** — `19,674` of `21,299` lines across `crates/`, `app/src-tauri/src/`, and `app/frontend/`):
 
 ```text
 exis/
@@ -127,7 +127,7 @@ exis/
 
 Browse the full documentation hub in **[`docs/README.md`](docs/README.md)**, including:
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — Hardware-verified vs. unit-tested Apple Silicon matrix & Activity Monitor comparison protocol
-- [`docs/SPEC.md`](docs/SPEC.md) — Current v2.6.0 architecture, implemented contracts, and future RFC boundary
+- [`docs/SPEC.md`](docs/SPEC.md) — Current v2.6.1 architecture, implemented contracts, and future RFC boundary
 - [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) — Apple HIG tokens, 8 px grid, accessibility & anti-slop rules
 - [`docs/UNINSTALL.md`](docs/UNINSTALL.md) — Complete `ExisPaths` registry and zero-leftover removal guide
 - [`PRIVACY.md`](PRIVACY.md) · [`TERMS.md`](TERMS.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md)

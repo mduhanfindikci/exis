@@ -4,7 +4,14 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static TX_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_seq() -> u64 {
+    TX_SEQ.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffEntry {
@@ -65,6 +72,8 @@ pub struct JournalEntry {
     pub target_path: String,
     pub summary: String,
     pub pre_existed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_mode: Option<u32>,
     pub pre_sha256: Option<String>,
     pub post_sha256: String,
     pub backup_file: Option<String>,
@@ -175,10 +184,16 @@ impl TransactionEngine {
         reject_symlink(target)?;
 
         let ts = now_epoch_secs();
-        let tx_id = format!("tx-{ts}-{}-{}", std::process::id(), short_hash(new_bytes));
+        let seq = next_seq();
+        let tx_id = format!(
+            "tx-{ts}-{}-{seq}-{}",
+            std::process::id(),
+            short_hash(new_bytes)
+        );
         let post_sha256 = sha256_hex(new_bytes);
 
-        let (pre_existed, pre_bytes, pre_sha256, backup_file) = if target.exists() {
+        let (pre_existed, pre_mode, pre_bytes, pre_sha256, backup_file) = if target.exists() {
+            let mode = read_unix_mode(target);
             let old = fs::read(target).map_err(|e| format!("Hedef dosya okunamadı: {e}"))?;
             let hash = sha256_hex(&old);
             let backup_path = self
@@ -187,12 +202,13 @@ impl TransactionEngine {
             atomic_write_file(&backup_path, &old, 0o600)?;
             (
                 true,
+                mode,
                 Some(old),
                 Some(hash),
                 Some(backup_path.to_string_lossy().to_string()),
             )
         } else {
-            (false, None, None, None)
+            (false, None, None, None, None)
         };
 
         if let Some(parent) = target.parent() {
@@ -208,6 +224,7 @@ impl TransactionEngine {
                     target_path: target.to_string_lossy().to_string(),
                     summary: diff.summary.clone(),
                     pre_existed,
+                    pre_mode,
                     pre_sha256,
                     post_sha256,
                     backup_file,
@@ -220,8 +237,9 @@ impl TransactionEngine {
             }
             Err(health_err) => {
                 // Automatic rollback!
+                let rb_mode = pre_mode.unwrap_or(file_mode);
                 let rb_result = if let Some(ref old) = pre_bytes {
-                    atomic_write_file(target, old, file_mode)
+                    atomic_write_file(target, old, rb_mode)
                 } else {
                     fs::remove_file(target)
                         .map_err(|e| format!("Yeni dosya geri alınırken silinemedi: {e}"))
@@ -242,6 +260,7 @@ impl TransactionEngine {
                     target_path: target.to_string_lossy().to_string(),
                     summary: diff.summary.clone(),
                     pre_existed,
+                    pre_mode,
                     pre_sha256,
                     post_sha256,
                     backup_file,
@@ -317,17 +336,28 @@ impl TransactionEngine {
         let last = active.last().ok_or_else(|| {
             "Tüm ayarlar zaten ilk halinde; geri alınacak değişiklik yok.".to_string()
         })?;
-        self.restore_entry(last, "Son değişiklik geri alındı", false)
+        self.restore_entry(last, "Son değişiklik geri alındı", false, last.diff.clone())
     }
 
     /// Reverts a specific active transaction ID back to its pre-transaction SHA-256 verified snapshot.
     pub fn restore_to(&self, tx_id: &str) -> Result<JournalEntry, String> {
         let active = self.active_applied_entries()?;
-        let target = active
+        let pos = active
             .iter()
-            .find(|e| e.tx_id == tx_id)
+            .position(|e| e.tx_id == tx_id)
             .ok_or_else(|| format!("Aktif işlem kaydı bulunamadı: {tx_id}"))?;
-        self.restore_entry(target, &format!("Önceki duruma dönüldü ({tx_id})"), false)
+        let target = &active[pos];
+        let reverted_diff: Vec<DiffEntry> = active[pos..]
+            .iter()
+            .filter(|e| e.target_path == target.target_path)
+            .flat_map(|e| e.diff.iter().cloned())
+            .collect();
+        self.restore_entry(
+            target,
+            &format!("Önceki duruma dönüldü ({tx_id})"),
+            false,
+            reverted_diff,
+        )
     }
 
     /// Reverts every active EXIS-modified file back to its earliest pre-EXIS snapshot!
@@ -337,17 +367,23 @@ impl TransactionEngine {
             return Ok(Vec::new());
         }
         let mut earliest_by_target: BTreeMap<String, JournalEntry> = BTreeMap::new();
-        for entry in active {
+        for entry in &active {
             earliest_by_target
                 .entry(entry.target_path.clone())
-                .or_insert(entry);
+                .or_insert_with(|| entry.clone());
         }
         let mut restored = Vec::new();
         for entry in earliest_by_target.values() {
+            let reverted_diff: Vec<DiffEntry> = active
+                .iter()
+                .filter(|e| e.target_path == entry.target_path)
+                .flat_map(|e| e.diff.iter().cloned())
+                .collect();
             restored.push(self.restore_entry(
                 entry,
                 "EXIS'in dokunduğu tüm ayarlar orijinal haline döndürüldü",
                 true,
+                reverted_diff,
             )?);
         }
         Ok(restored)
@@ -358,9 +394,11 @@ impl TransactionEngine {
         entry: &JournalEntry,
         reason: &str,
         is_restore_all: bool,
+        reverted_diff: Vec<DiffEntry>,
     ) -> Result<JournalEntry, String> {
         let target = PathBuf::from(&entry.target_path);
         reject_symlink(&target)?;
+        let current_mode = read_unix_mode(&target);
 
         let post_sha = if entry.pre_existed {
             let bak_path = entry
@@ -378,7 +416,8 @@ impl TransactionEngine {
                     ));
                 }
             }
-            atomic_write_file(&target, &data, 0o644)?;
+            let restore_mode = resolve_restore_mode(&target, entry.pre_mode);
+            atomic_write_file(&target, &data, restore_mode)?;
             actual_hash
         } else {
             if target.exists() {
@@ -389,21 +428,23 @@ impl TransactionEngine {
         };
 
         let ts = now_epoch_secs();
+        let restore_seq = next_seq();
         let note_tag = if is_restore_all {
             format!("restored_all={}", entry.tx_id)
         } else {
             format!("restored_from={}", entry.tx_id)
         };
         let record = JournalEntry {
-            tx_id: format!("restore-{ts}-{}", entry.tx_id),
+            tx_id: format!("restore-{ts}-{restore_seq}-{}", entry.tx_id),
             timestamp_epoch: ts,
             target_path: entry.target_path.clone(),
             summary: reason.to_string(),
             pre_existed: true,
+            pre_mode: current_mode,
             pre_sha256: Some(entry.post_sha256.clone()),
             post_sha256: post_sha,
             backup_file: entry.backup_file.clone(),
-            diff: Vec::new(),
+            diff: reverted_diff,
             status: TransactionStatus::RestoredByUser,
             note: Some(note_tag),
         };
@@ -446,12 +487,50 @@ fn reject_symlink(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn read_unix_mode(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let mode = meta.permissions().mode() & 0o777;
+    if mode == 0 {
+        None
+    } else {
+        Some(mode)
+    }
+}
+
+#[cfg(not(unix))]
+fn read_unix_mode(_path: &Path) -> Option<u32> {
+    None
+}
+
+fn is_sensitive_json_target(target: &Path) -> bool {
+    let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    matches!(file_name, "ollama-env.json" | "launch-agents-state.json")
+        || target.extension().and_then(|e| e.to_str()) == Some("json")
+}
+
+fn resolve_restore_mode(target: &Path, recorded_pre_mode: Option<u32>) -> u32 {
+    if let Some(m) = recorded_pre_mode.map(|m| m & 0o777).filter(|&m| m != 0) {
+        return m;
+    }
+    if is_sensitive_json_target(target) {
+        return 0o600;
+    }
+    read_unix_mode(target).unwrap_or(0o644)
+}
+
 fn atomic_write_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    let mode = mode & 0o777;
     let mut tmp_os = target.as_os_str().to_os_string();
     tmp_os.push(format!(
-        ".exis-tmp.{}.{}",
+        ".exis-tmp.{}.{}.{}",
         std::process::id(),
-        now_epoch_secs()
+        now_epoch_secs(),
+        next_seq()
     ));
     let tmp = PathBuf::from(tmp_os);
 
@@ -465,6 +544,14 @@ fn atomic_write_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), Strin
     let mut f = opts
         .open(&tmp)
         .map_err(|e| format!("Geçici dosya açılamadı: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Err(e) = f.set_permissions(fs::Permissions::from_mode(mode)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Geçici dosya izinleri ayarlanamadı: {e}"));
+        }
+    }
     if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Atomik yazma başarısız: {e}"));
@@ -573,6 +660,195 @@ mod tests {
                 .apply_atomic_with_health(&link, b"X", &diff2, 0o644, || Ok(()))
                 .is_err());
         }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rapid_same_second_transactions_never_collide() {
+        use std::collections::BTreeSet;
+
+        let root = std::env::temp_dir().join(format!(
+            "exis-tx-rapid-{}-{}",
+            std::process::id(),
+            next_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("mkdir");
+        let target = root.join("launch-agents-state.json");
+        let engine = TransactionEngine::new(root.join("backups"), root.join("journal.jsonl"));
+
+        let mut tx_ids = BTreeSet::new();
+        let mut backup_paths = BTreeSet::new();
+
+        let mut tx_ids_vec = Vec::new();
+        for i in 0..12usize {
+            let payload = if i % 2 == 0 {
+                br#"{"com.example.a":"disabled"}"#.to_vec()
+            } else {
+                br#"{"com.example.a":"enabled"}"#.to_vec()
+            };
+            let diff = ConfigDiff {
+                target_path: target.to_string_lossy().to_string(),
+                summary: format!("rapid toggle #{i}"),
+                entries: vec![DiffEntry {
+                    key: "com.example.a".into(),
+                    old_value: Some(if i % 2 == 0 { "enabled" } else { "disabled" }.into()),
+                    new_value: Some(if i % 2 == 0 { "disabled" } else { "enabled" }.into()),
+                }],
+            };
+            let entry = engine
+                .apply_atomic_with_health(&target, &payload, &diff, 0o600, || Ok(()))
+                .expect("rapid same-second tx must not collide");
+            assert!(
+                tx_ids.insert(entry.tx_id.clone()),
+                "tx_id must be unique even for identical same-second payloads"
+            );
+            tx_ids_vec.push(entry.tx_id.clone());
+            if let Some(bak) = entry.backup_file {
+                assert!(Path::new(&bak).exists(), "backup file must exist");
+                assert!(
+                    backup_paths.insert(bak),
+                    "backup filename must be unique across rapid same-second writes"
+                );
+            }
+        }
+
+        // Health-check rollback in the same second must also succeed without EEXIST
+        let fail_diff = ConfigDiff {
+            target_path: target.to_string_lossy().to_string(),
+            summary: "health fail".into(),
+            entries: vec![],
+        };
+        assert!(engine
+            .apply_atomic_with_health(&target, b"{}", &fail_diff, 0o600, || {
+                Err("simulated health failure".into())
+            })
+            .is_err());
+        assert_eq!(
+            fs::read(&target).expect("read after rollback"),
+            br#"{"com.example.a":"enabled"}"#
+        );
+
+        // restore_to an intermediate tx collects reverted diffs for tx[9..12] (3 entries)
+        let mid_restore = engine.restore_to(&tx_ids_vec[9]).expect("restore_to #9");
+        assert_eq!(mid_restore.diff.len(), 3);
+        assert_eq!(engine.active_applied_entries().expect("active").len(), 9);
+
+        let restored = engine.restore_all_to_original().expect("restore all");
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].diff.len(), 9);
+        assert!(!target.exists(), "file created by tx0 must be removed");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_preserves_0o600_and_pre_existing_unix_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = std::env::temp_dir().join(format!(
+            "exis-tx-perms-{}-{}",
+            std::process::id(),
+            next_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("mkdir");
+        let engine = TransactionEngine::new(root.join("backups"), root.join("journal.jsonl"));
+
+        // 1. Pre-existing 0o600 ollama-env.json stays 0o600 after undo_last
+        let env_json = root.join("ollama-env.json");
+        fs::write(&env_json, br#"{"OLLAMA_KV_CACHE_TYPE":"f16"}"#).expect("write env");
+        fs::set_permissions(&env_json, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
+
+        let diff = ConfigDiff {
+            target_path: env_json.to_string_lossy().to_string(),
+            summary: "update ollama env".into(),
+            entries: vec![DiffEntry {
+                key: "OLLAMA_KV_CACHE_TYPE".into(),
+                old_value: Some("f16".into()),
+                new_value: Some("q8_0".into()),
+            }],
+        };
+        let tx = engine
+            .apply_atomic_with_health(
+                &env_json,
+                br#"{"OLLAMA_KV_CACHE_TYPE":"q8_0"}"#,
+                &diff,
+                0o600,
+                || Ok(()),
+            )
+            .expect("apply env");
+        assert_eq!(tx.pre_mode, Some(0o600));
+
+        engine.undo_last().expect("undo env");
+        let restored_mode = fs::metadata(&env_json).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(
+            restored_mode, 0o600,
+            "restored ollama-env.json must preserve 0o600 mode"
+        );
+
+        // 2. Non-JSON file with custom pre-existing 0o640 preserves 0o640 even if tx used 0o644
+        let custom_file = root.join("custom.plist");
+        fs::write(&custom_file, b"V0").expect("write custom");
+        fs::set_permissions(&custom_file, fs::Permissions::from_mode(0o640)).expect("chmod 0640");
+        let custom_diff = ConfigDiff {
+            target_path: custom_file.to_string_lossy().to_string(),
+            summary: "update custom".into(),
+            entries: vec![],
+        };
+        engine
+            .apply_atomic_with_health(&custom_file, b"V1", &custom_diff, 0o644, || Ok(()))
+            .expect("apply custom");
+        engine.undo_last().expect("undo custom");
+        let custom_mode = fs::metadata(&custom_file)
+            .expect("meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            custom_mode, 0o640,
+            "restored file must preserve recorded pre-existing Unix mode"
+        );
+
+        // 3. Legacy v2.6.0 journal entry (no `pre_mode` field) defaults to 0o600 for launch-agents-state.json
+        let state_json = root.join("launch-agents-state.json");
+        let bak_file = root.join("backups").join("legacy.bak");
+        let old_bytes = br#"{"com.example.foo":"disabled"}"#;
+        fs::write(&bak_file, old_bytes).expect("write legacy bak");
+        fs::write(&state_json, br#"{"com.example.foo":"enabled"}"#).expect("write state");
+        fs::set_permissions(&state_json, fs::Permissions::from_mode(0o644)).expect("chmod 0644");
+
+        let legacy_json = serde_json::json!({
+            "tx_id": "tx-legacy-1",
+            "timestamp_epoch": 1700000000u64,
+            "target_path": state_json.to_string_lossy().to_string(),
+            "summary": "legacy entry",
+            "pre_existed": true,
+            "pre_sha256": sha256_hex(old_bytes),
+            "post_sha256": sha256_hex(br#"{"com.example.foo":"enabled"}"#),
+            "backup_file": bak_file.to_string_lossy().to_string(),
+            "diff": [],
+            "status": "applied",
+            "note": null
+        });
+        let legacy_engine =
+            TransactionEngine::new(root.join("backups"), root.join("legacy-journal.jsonl"));
+        fs::write(legacy_engine.journal_path(), format!("{}\n", legacy_json))
+            .expect("write legacy journal");
+
+        let rec = legacy_engine.undo_last().expect("undo legacy");
+        assert_eq!(rec.target_path, state_json.to_string_lossy());
+        let state_mode = fs::metadata(&state_json)
+            .expect("meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            state_mode, 0o600,
+            "legacy sensitive JSON entry without pre_mode must default to 0o600"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

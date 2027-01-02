@@ -921,18 +921,33 @@ pub(crate) async fn preview_ollama_transaction(
 }
 
 fn is_ollama_loopback_healthy() -> bool {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_millis(600)))
-        .build()
-        .into();
-    agent
+    local_http_agent(Duration::from_millis(600))
         .get("http://127.0.0.1:11434/api/version")
         .call()
         .is_ok()
 }
 
-fn sync_launchctl_from_restored_target(target_path: &str) {
-    let path = Path::new(target_path);
+fn is_ollama_transaction_target(target_path: &str) -> bool {
+    let file_name = Path::new(target_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    file_name == "ollama-env.json" || target_path.ends_with(".plist")
+}
+
+/// Resyncs `launchctl` for a restored `TransactionEngine` target and returns `true`
+/// only when an Ollama target (`.plist` or `ollama-env.json`) was affected.
+fn sync_launchctl_from_restored_target(rec: &exis_core::JournalEntry) -> bool {
+    let path = Path::new(&rec.target_path);
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+
+    if file_name == "launch-agents-state.json" {
+        if let Ok(home) = resolve_home_dir() {
+            let _ = exis_macos::launch_agents::sync_launch_agents_from_file(&home, path, &rec.diff);
+        }
+        return false;
+    }
+
     let keys = [
         "OLLAMA_FLASH_ATTENTION",
         "OLLAMA_KV_CACHE_TYPE",
@@ -940,9 +955,16 @@ fn sync_launchctl_from_restored_target(target_path: &str) {
         "OLLAMA_MAX_LOADED_MODELS",
         "OLLAMA_NUM_PARALLEL",
     ];
-    if target_path.ends_with(".plist") && path.exists() {
+    if rec.target_path.ends_with(".plist") {
+        let is_regular = fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_file() && !m.file_type().is_symlink())
+            .unwrap_or(false);
         for key in keys {
-            let val = read_plist_env(path, key);
+            let val = if is_regular {
+                read_plist_env(path, key)
+            } else {
+                String::new()
+            };
             if val.is_empty() {
                 let _ = Command::new("/bin/launchctl")
                     .args(["unsetenv", key])
@@ -953,13 +975,17 @@ fn sync_launchctl_from_restored_target(target_path: &str) {
                     .output();
             }
         }
-    } else if target_path.ends_with("ollama-env.json") {
-        let map: std::collections::BTreeMap<String, String> = fs::read_to_string(path)
+        return true;
+    }
+    if file_name == "ollama-env.json" {
+        let map: std::collections::BTreeMap<String, String> = fs::symlink_metadata(path)
             .ok()
+            .filter(|m| m.file_type().is_file() && !m.file_type().is_symlink())
+            .and_then(|_| fs::read_to_string(path).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         for key in keys {
-            if let Some(val) = map.get(key) {
+            if let Some(val) = map.get(key).filter(|v| !v.is_empty()) {
                 let _ = Command::new("/bin/launchctl")
                     .args(["setenv", key, val])
                     .output();
@@ -969,7 +995,10 @@ fn sync_launchctl_from_restored_target(target_path: &str) {
                     .output();
             }
         }
+        return true;
     }
+
+    is_ollama_transaction_target(&rec.target_path)
 }
 
 #[tauri::command]
@@ -1102,8 +1131,8 @@ pub(crate) async fn undo_last_transaction(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let rec = engine.undo_last()?;
-        sync_launchctl_from_restored_target(&rec.target_path);
-        if restart && is_ollama_loopback_healthy() {
+        let ollama_changed = sync_launchctl_from_restored_target(&rec);
+        if restart && ollama_changed && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1122,8 +1151,8 @@ pub(crate) async fn restore_transaction_point(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let rec = engine.restore_to(&tx_id)?;
-        sync_launchctl_from_restored_target(&rec.target_path);
-        if restart && is_ollama_loopback_healthy() {
+        let ollama_changed = sync_launchctl_from_restored_target(&rec);
+        if restart && ollama_changed && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1141,10 +1170,13 @@ pub(crate) async fn restore_all_transactions(
     tauri::async_runtime::spawn_blocking(move || {
         let engine = default_tx_engine()?;
         let recs = engine.restore_all_to_original()?;
+        let mut ollama_changed = false;
         for rec in &recs {
-            sync_launchctl_from_restored_target(&rec.target_path);
+            if sync_launchctl_from_restored_target(rec) {
+                ollama_changed = true;
+            }
         }
-        if restart && !recs.is_empty() && is_ollama_loopback_healthy() {
+        if restart && ollama_changed && is_ollama_loopback_healthy() {
             control_ollama_impl("restart");
             invalidate_installed_models_cache();
         }
@@ -1342,6 +1374,21 @@ fn build_debug_report_text(
     )
 }
 
+fn read_or_seed_telemetry_history(
+    h: &mut exis_core::TelemetryRingBuffer,
+    ram_pct: Option<f64>,
+    gpu_pct: Option<f64>,
+    cpu_temp_c: Option<f64>,
+) -> exis_core::TelemetryHistory {
+    let current = h.snapshot();
+    if current.ram_pct.is_empty() {
+        h.push(ram_pct, gpu_pct, cpu_temp_c);
+        h.snapshot()
+    } else {
+        current
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn render_exis_ui(
     state: State<'_, AppState>,
@@ -1370,12 +1417,12 @@ pub(crate) async fn render_exis_ui(
         let battery = cached_battery_health();
         let history = {
             let mut h = history_arc.lock().unwrap_or_else(|e| e.into_inner());
-            h.push(
+            read_or_seed_telemetry_history(
+                &mut h,
                 snap.memory_metric.value().map(|m| m.used_pct),
                 snap.gpu_utilization_metric.copied_value().map(f64::from),
                 snap.cpu_temp_metric.copied_value(),
-            );
-            h.snapshot()
+            )
         };
         let debug_report = build_debug_report_text(&snap, &battery);
         let tuning = get_ollama_tuning_impl();
@@ -1567,4 +1614,36 @@ pub(crate) async fn apply_exis_uninstall(
 #[tauri::command]
 pub(crate) async fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ollama_target_classifier_excludes_launch_agent_state_file() {
+        assert!(!is_ollama_transaction_target(
+            "/Users/tester/Library/Application Support/com.mduhanfindikci.exis/launch-agents-state.json"
+        ));
+        assert!(is_ollama_transaction_target(
+            "/Users/tester/Library/Application Support/com.mduhanfindikci.exis/ollama-env.json"
+        ));
+        assert!(is_ollama_transaction_target(
+            "/Users/tester/Library/LaunchAgents/com.ollama.serve.plist"
+        ));
+    }
+
+    #[test]
+    fn render_telemetry_history_seeds_once_without_double_pushing() {
+        let mut buf = exis_core::TelemetryRingBuffer::new(60);
+
+        let first = read_or_seed_telemetry_history(&mut buf, Some(51.2), Some(18.0), Some(47.5));
+        assert_eq!(first.ram_pct, vec![51.2]);
+        assert_eq!(first.gpu_pct, vec![18.0]);
+        assert_eq!(first.cpu_temp_c, vec![47.5]);
+
+        // Subsequent UI clicks/renders must strictly read without appending duplicate samples
+        let second = read_or_seed_telemetry_history(&mut buf, Some(62.4), Some(44.0), Some(55.0));
+        assert_eq!(second, first);
+    }
 }

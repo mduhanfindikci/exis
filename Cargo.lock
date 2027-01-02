@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "exis"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "exis-bench",
  "exis-core",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "exis-bench"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "exis-core",
  "exis-macos",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "exis-core"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "exis-macos"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "exis-core",
  "libc",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "exis-providers"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "exis-core",
  "exis-macos",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "exis-ui"
-version = "2.6.0"
+version = "2.6.1"
 dependencies = [
  "exis-bench",
  "exis-core",

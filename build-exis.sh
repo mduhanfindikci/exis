@@ -7,13 +7,20 @@ TAURI_DIR="$APP_DIR/src-tauri"
 DIST_DIR="$ROOT_DIR/dist"
 ENTITLEMENTS="$TAURI_DIR/Entitlements.plist"
 
-TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' "$TAURI_DIR/tauri.conf.json")"
+WS_VERSION="$(awk -F'"' '/^\[workspace\.package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
 CARGO_VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' "$TAURI_DIR/Cargo.toml")"
-if [ -z "$TAURI_VERSION" ] || [ "$TAURI_VERSION" != "$CARGO_VERSION" ]; then
-  echo "ERROR: Version mismatch (tauri.conf.json=$TAURI_VERSION, Cargo.toml=$CARGO_VERSION)" >&2
+TAURI_VERSION="$(awk -F'"' '/"version"[[:space:]]*:/{print $4; exit}' "$TAURI_DIR/tauri.conf.json")"
+CASK_VERSION="$(awk -F'"' '/^[[:space:]]*version[[:space:]]+"/{print $2; exit}' "$ROOT_DIR/packaging/homebrew/exis.rb")"
+if [ -z "$WS_VERSION" ] || [ "$WS_VERSION" != "$CARGO_VERSION" ] || [ "$WS_VERSION" != "$TAURI_VERSION" ] || [ "$WS_VERSION" != "$CASK_VERSION" ]; then
+  echo "ERROR: Version mismatch (Cargo.toml=$WS_VERSION, app/src-tauri/Cargo.toml=$CARGO_VERSION, tauri.conf.json=$TAURI_VERSION, homebrew=$CASK_VERSION)" >&2
   exit 1
 fi
-if [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+if [ -n "${EXIS_RELEASE_TAG:-}" ]; then
+  if [ "${EXIS_RELEASE_TAG}" != "v${TAURI_VERSION}" ]; then
+    echo "ERROR: Release tag ($EXIS_RELEASE_TAG) does not match app version (v$TAURI_VERSION)" >&2
+    exit 1
+  fi
+elif [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
   TAG_VERSION="${GITHUB_REF_NAME#v}"
   if [ "$TAG_VERSION" != "$TAURI_VERSION" ]; then
     echo "ERROR: Release tag ($GITHUB_REF_NAME) does not match app version ($TAURI_VERSION)" >&2
@@ -99,8 +106,10 @@ echo "==> [1/6] Running Rust workspace fmt, unit tests & strict clippy audit..."
 
 echo "==> [2/6] Building EXIS.app bundle (zero-root mode; main binary only)..."
 rm -rf "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
-# Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler
-(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY cargo tauri build --bundles app -- --bin exis)
+# Defer signing to step [3/6] inside-out flow so empty APPLE_SIGNING_IDENTITY never breaks tauri bundler.
+# Remap build-machine home and workspace paths so local builds never embed `/Users/<name>` into binaries.
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src"
+(cd "$APP_DIR" && env -u APPLE_SIGNING_IDENTITY RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }${REMAP_FLAGS}" cargo tauri build --bundles app -- --bin exis)
 
 if [ -d "$ROOT_DIR/target/release/bundle/macos/$APP_NAME" ]; then
   BUNDLE_APP="$ROOT_DIR/target/release/bundle/macos/$APP_NAME"

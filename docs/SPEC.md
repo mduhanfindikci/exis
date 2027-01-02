@@ -1,15 +1,15 @@
 # EXIS Technical Specification (`docs/SPEC.md`)
 
 - **Identifier:** `com.mduhanfindikci.exis`
-- **Current Release:** `v2.6.0`
+- **Current Release:** `v2.6.1`
 - **Target Platform:** Apple Silicon (`arm64`) Macs running macOS 13.0+ (Ventura and later). Intel (`x86_64`) Macs are not supported.
 - **License:** MIT — open-source, zero accounts, zero paywalls, zero cloud telemetry.
 
 ---
 
-## 1. Current Architecture (`v2.6.0` — Implemented)
+## 1. Current Architecture (`v2.6.1` — Implemented)
 
-EXIS is implemented as a modular Cargo workspace (**93.1% Rust** across `crates/`, `app/src-tauri/src/`, and `app/frontend/`) wrapped in a thin Tauri v2 macOS shell:
+EXIS is implemented as a modular Cargo workspace (**92.4% Rust** across `crates/`, `app/src-tauri/src/`, and `app/frontend/`) wrapped in a thin Tauri v2 macOS shell:
 
 ```text
 exis/
@@ -29,11 +29,11 @@ exis/
 └─ scripts/                       # verify.sh, release-check.sh, uninstall-exis.sh, verify-telemetry.sh
 ```
 
-Non-Rust code (`6.9%`) consists strictly of static Apple HIG CSS tokens (`app/frontend/style.css`), minimal modal markup (`app/frontend/index.html`), and a thin CSP-strict event bridge (`app/frontend/app.js`).
+Non-Rust code (`7.6%`) consists strictly of static Apple HIG CSS tokens (`app/frontend/style.css`), minimal modal markup (`app/frontend/index.html`), and a thin CSP-strict event bridge (`app/frontend/app.js`).
 
 ---
 
-## 2. Implemented Core Contracts (`v2.6.0`)
+## 2. Implemented Core Contracts (`v2.6.1`)
 
 ### 2.1 `Metric<T>` — Zero Fake `0` Fallbacks
 Every hardware or telemetry reading uses `exis_core::Metric<T>`:
@@ -74,10 +74,10 @@ Menu bar, Overview, Clean Memory delta, Benchmarks, and Diagnostics all call one
 
 ---
 
-## 3. Future / RFC Scope (Not Active in `v2.6.0`)
+## 3. Future / RFC Scope (Not Active in `v2.6.1`)
 
-The following items are **intentionally inactive** in `v2.6.0` and tracked strictly as future RFCs pending external prerequisites:
+The following items are **intentionally inactive** in `v2.6.1` and tracked strictly as future RFCs pending external prerequisites:
 
-1. **Privileged Fan Control Daemon ([`docs/SECURITY_DAEMON_RFC.md`](SECURITY_DAEMON_RFC.md)):** Gated on Apple Developer ID provisioning (`SMAppService` LaunchDaemon + XPC with kernel-enforced audit-token code-signing verification via `NSXPCListener.setConnectionCodeSigningRequirement(_:)`). Not active in `v2.6.0`.
-2. **Signed Auto-Updater ([`SECURITY.md`](../SECURITY.md)):** Gated on Apple Developer ID notarization + pinned offline Ed25519 (`minisign`) verification via `tauri-plugin-updater`. Not active in `v2.6.0`.
+1. **Privileged Fan Control Daemon ([`docs/SECURITY_DAEMON_RFC.md`](SECURITY_DAEMON_RFC.md)):** Gated on Apple Developer ID provisioning (`SMAppService` LaunchDaemon + XPC with kernel-enforced audit-token code-signing verification via `NSXPCListener.setConnectionCodeSigningRequirement(_:)`). Not active in `v2.6.1`.
+2. **Signed Auto-Updater ([`SECURITY.md`](../SECURITY.md)):** Gated on Apple Developer ID notarization + pinned offline Ed25519 (`minisign`) verification via `tauri-plugin-updater`. Not active in `v2.6.1`.
 3. **Apple Developer ID Notarization & Stapling (`scripts/release-check.sh`):** Pipeline support is built into `build-exis.sh` and `release.yml`, awaiting Apple Developer ID credentials in GitHub Secrets. Current releases are ad-hoc signed with SHA-256 + SLSA Build Provenance attestations.

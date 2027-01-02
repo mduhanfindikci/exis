@@ -8,6 +8,131 @@
   const listen = window.__TAURI__.event.listen;
   const TABS = ['cockpit', 'models', 'storage', 'tuning', 'system', 'debug'];
 
+  const I18N = {
+    tr: {
+      btn_cancel: 'Vazgeç',
+      clean_title: 'Belleği Rahatlat',
+      clean_desc: 'Kapatmak istediğin uygulamaları seç. Başlangıçta hiçbiri seçili değildir.',
+      clean_unload_lbl: 'Bellekteki açık yapay zeka modellerini de kapat',
+      clean_confirm: 'Seçilenleri Kapat',
+      clean_empty: 'Kapatılabilecek arka plan uygulaması bulunamadı.',
+      helper_title: 'Eski Fan Yardımcısını Kaldır',
+      helper_desc: 'Eski setuid yardımcı dosyası kaldırılacak. Güvenli ise öncelikle tüm fanlar macOS Otomatik moduna döndürülür.',
+      helper_confirm: 'Onayla ve Kaldır',
+      helper_kind_file: 'dosya',
+      helper_kind_symlink: 'SYMLINK',
+      delete_title: 'Model Silme Onayı',
+      delete_title_trash: 'Modeli Çöp Sepeti\'ne Taşı',
+      delete_second_lbl: 'Kalıcı silmeyi ikinci kez onaylıyorum (diğer modellerin kullandığı ortak dosyalar korunur)',
+      delete_confirm: 'Onayla ve Sil',
+      delete_confirm_trash: 'Çöp Sepeti\'ne Taşı',
+      delete_reclaim: '{name} ({provider}) · Açılacak net alan: {size}',
+      delete_shared_title: 'Korunan ortak dosyalar ({count}):',
+      uninstall_title: 'EXIS\'i Tamamen Kaldır',
+      uninstall_desc: 'Yalnızca EXIS dosyaları temizlenir. Kendi modellerin ve Ollama/LM Studio kurulumların korunur.',
+      uninstall_restore_lbl: 'Değiştirilen ayarları ilk haline döndür',
+      uninstall_remove_app_lbl: 'EXIS uygulamasını da Çöp Sepeti\'ne taşı',
+      uninstall_confirm: 'Onayla ve Kaldır',
+      uninstall_missing: 'yok',
+      uninstall_preserved: 'Korunur:',
+      trash_title: 'Çöp Sepeti\'ne Taşı',
+      trash_desc: 'Bu öğeler kalıcı olarak silinmez, yalnızca macOS Çöp Sepeti\'ne taşınır.',
+      trash_confirm: 'Çöp Sepeti\'ne Taşı',
+      status_scanning_storage: 'Önbellekler ve dosyalar taranıyor...',
+      status_scan_done: 'Tarama tamamlandı · {size} önbellek bulundu.',
+      status_trashed: '{count} öğe Çöp Sepeti\'ne taşındı ({size} açıldı).',
+      status_trash_none: 'Taşınacak uygun öğe bulunamadı.',
+      status_agent_enabled: '{label} etkinleştirildi.',
+      status_agent_disabled: '{label} devre dışı bırakıldı.',
+      status_copied: 'Panoya kopyalandı.',
+      status_report_copied: 'Teşhis raporu kopyalandı.',
+      status_unloaded: '{count} model bellekten kapatıldı.',
+      status_no_loaded: 'Bellekte açık model bulunmuyor.',
+      status_ram_freed: '+{size} RAM açıldı.',
+      status_fans_auto: 'Fanlar macOS Otomatik moduna döndürüldü.',
+      status_helper_removed: 'Eski fan yardımcısı kaldırıldı.',
+      status_applying_profile: 'Profil uygulanıyor, Ollama yeniden başlatılıyor...',
+      status_profile_applied: 'Ayarlar yedeklenerek uygulandı.',
+      status_saving_manual: 'Manuel Ollama ayarları kaydediliyor...',
+      status_manual_applied: 'Manuel ayarlar uygulandı ve geri alma noktası kaydedildi.',
+      status_ollama_start: 'Ollama servisi başlatılıyor...',
+      status_ollama_restart: 'Ollama servisi yeniden başlatılıyor...',
+      status_ollama_stop: 'Ollama servisi durduruluyor...',
+      status_ollama_action: 'Ollama servisi ({action})...',
+      status_archive_pruned: '{count} eski arşiv kaydı temizlendi.',
+      status_bench_no_model: 'Test için kurulu Ollama modeli bulunamadı.',
+      status_bench_running: 'Hız testi çalışıyor ({model})... Bu işlem 5–20 saniye sürebilir.',
+      status_bench_baseline: 'İlk ölçüm tamamlandı. Şimdi bir profil seçip testi yineleyebilirsin.',
+      status_bench_compared: 'Karşılaştırma ölçümü tamamlandı.',
+      status_bench_reset: 'Hız testi sonuçları sıfırlandı.',
+      status_tx_undone: 'Son değişiklik geri alındı.',
+      status_tx_restored: 'Seçili yedeğe geri dönüldü.',
+      status_tx_restored_all: 'Tüm ayarlar ilk haline döndürüldü.',
+      status_uninstalled: 'Temizlendi: {count} öğe.'
+    },
+    en: {
+      btn_cancel: 'Cancel',
+      clean_title: 'Free Memory',
+      clean_desc: 'Choose the apps you want to quit. None are selected by default.',
+      clean_unload_lbl: 'Also unload running AI models from memory',
+      clean_confirm: 'Quit Selected',
+      clean_empty: 'No closable background apps found.',
+      helper_title: 'Remove Legacy Fan Helper',
+      helper_desc: 'The legacy setuid helper binary will be removed. If safe, all fans are restored to macOS Automatic mode first.',
+      helper_confirm: 'Confirm & Remove',
+      helper_kind_file: 'file',
+      helper_kind_symlink: 'SYMLINK',
+      delete_title: 'Confirm Model Deletion',
+      delete_title_trash: 'Move Model to Trash',
+      delete_second_lbl: 'I confirm permanent deletion (shared blobs used by other models are preserved)',
+      delete_confirm: 'Confirm & Delete',
+      delete_confirm_trash: 'Move to Trash',
+      delete_reclaim: '{name} ({provider}) · Net space reclaimed: {size}',
+      delete_shared_title: 'Preserved shared files ({count}):',
+      uninstall_title: 'Completely Uninstall EXIS',
+      uninstall_desc: 'Only EXIS files are removed. Your AI models and Ollama/LM Studio installations stay untouched.',
+      uninstall_restore_lbl: 'Restore modified settings to their original state',
+      uninstall_remove_app_lbl: 'Also move the EXIS app to Trash',
+      uninstall_confirm: 'Confirm & Uninstall',
+      uninstall_missing: 'not present',
+      uninstall_preserved: 'Preserved:',
+      trash_title: 'Move to Trash',
+      trash_desc: 'These items are not permanently deleted; they are only moved to macOS Trash.',
+      trash_confirm: 'Move to Trash',
+      status_scanning_storage: 'Scanning caches and files...',
+      status_scan_done: 'Scan complete · {size} in caches found.',
+      status_trashed: 'Moved {count} item(s) to Trash ({size} reclaimed).',
+      status_trash_none: 'No eligible items found to move to Trash.',
+      status_agent_enabled: '{label} enabled.',
+      status_agent_disabled: '{label} disabled.',
+      status_copied: 'Copied to clipboard.',
+      status_report_copied: 'Diagnostic report copied.',
+      status_unloaded: 'Unloaded {count} model(s) from memory.',
+      status_no_loaded: 'No models are currently loaded in memory.',
+      status_ram_freed: 'Freed +{size} of memory.',
+      status_fans_auto: 'Fans restored to macOS Automatic mode.',
+      status_helper_removed: 'Legacy fan helper removed.',
+      status_applying_profile: 'Applying profile and restarting Ollama...',
+      status_profile_applied: 'Settings backed up and applied.',
+      status_saving_manual: 'Saving custom Ollama settings...',
+      status_manual_applied: 'Custom settings applied and rollback point saved.',
+      status_ollama_start: 'Starting Ollama service...',
+      status_ollama_restart: 'Restarting Ollama service...',
+      status_ollama_stop: 'Stopping Ollama service...',
+      status_ollama_action: 'Ollama service ({action})...',
+      status_archive_pruned: 'Cleared {count} archived record(s).',
+      status_bench_no_model: 'No installed Ollama model found to benchmark.',
+      status_bench_running: 'Running speed benchmark ({model})... This may take 5–20 seconds.',
+      status_bench_baseline: 'Baseline complete. Select a profile above and re-measure to compare.',
+      status_bench_compared: 'Comparison benchmark complete.',
+      status_bench_reset: 'Benchmark results reset.',
+      status_tx_undone: 'Last change reverted.',
+      status_tx_restored: 'Restored selected backup.',
+      status_tx_restored_all: 'All settings restored to original state.',
+      status_uninstalled: 'Removed {count} item(s).'
+    }
+  };
+
   let cfg = null;
   let lastSnap = null;
   let inventory = null;
@@ -34,10 +159,39 @@
   let statusMessage = null;
   let refreshTimer = null;
   let lastFocused = null;
+  let renderSeq = 0;
   let themeMode = localStorage.getItem('exis_theme') || 'system';
   const openAccordions = new Set();
 
   const $ = (id) => document.getElementById(id);
+
+  function currentLang() {
+    return cfg && String(cfg.lang || '').trim().toLowerCase() === 'en' ? 'en' : 'tr';
+  }
+
+  function t(key, params) {
+    const dict = I18N[currentLang()] || I18N.tr;
+    let out = dict[key] ?? I18N.tr[key] ?? key;
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        out = out.replaceAll(`{${k}}`, String(v ?? ''));
+      }
+    }
+    return out;
+  }
+
+  function applyModalTranslations() {
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.dataset.i18n;
+      if (key) el.textContent = t(key);
+    });
+  }
+
+  function syncLocale() {
+    const lang = currentLang();
+    document.documentElement.lang = lang;
+    applyModalTranslations();
+  }
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -74,12 +228,32 @@
     }, 5000);
   }
 
+  function openModal(id) {
+    const modal = $(id);
+    if (!modal) return;
+    lastFocused = document.activeElement;
+    modal.classList.add('open');
+    const focusTarget = modal.querySelector('[data-action="close-modals"], button, input');
+    if (focusTarget && typeof focusTarget.focus === 'function') {
+      focusTarget.focus();
+    }
+  }
+
   function closeModals() {
-    document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+    const openList = document.querySelectorAll('.modal-backdrop.open');
+    if (!openList.length) return false;
+    openList.forEach((m) => m.classList.remove('open'));
     if (lastFocused && typeof lastFocused.focus === 'function') {
       lastFocused.focus();
       lastFocused = null;
     }
+    return true;
+  }
+
+  function isEditableElement(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
   }
 
   function syncAccordionStateBeforePatch() {
@@ -107,8 +281,7 @@
   async function renderView(forceRefresh = false, loading = false, errorMessage = null) {
     const root = $('exis-root');
     if (!root) return;
-    syncAccordionStateBeforePatch();
-    const prevScroll = document.querySelector('.content')?.scrollTop || 0;
+    const seq = ++renderSeq;
 
     try {
       const res = await invoke('render_exis_ui', {
@@ -137,6 +310,9 @@
           force_refresh: forceRefresh
         }
       });
+      if (seq !== renderSeq) return;
+      syncAccordionStateBeforePatch();
+      const prevScroll = document.querySelector('.content')?.scrollTop || 0;
       lastSnap = res.snapshot;
       if (!selectedBenchModel && lastSnap?.installed_models?.length) {
         selectedBenchModel = lastSnap.installed_models[0].name;
@@ -147,6 +323,7 @@
       const contentEl = document.querySelector('.content');
       if (contentEl && prevScroll > 0) contentEl.scrollTop = prevScroll;
     } catch (err) {
+      if (seq !== renderSeq) return;
       root.setAttribute('aria-busy', 'false');
       root.textContent = String(err);
     }
@@ -162,10 +339,10 @@
   }
 
   async function refreshStorage() {
-    flashStatus('Önbellekler ve dosyalar taranıyor...');
+    flashStatus(t('status_scanning_storage'));
     try {
       storageOverview = await invoke('scan_storage_overview');
-      statusMessage = `Tarama tamamlandı · ${fmtBytes(storageOverview.total_cache_bytes)} önbellek bulundu.`;
+      statusMessage = t('status_scan_done', { size: fmtBytes(storageOverview.total_cache_bytes) });
     } catch (err) {
       statusMessage = String(err);
     }
@@ -185,8 +362,7 @@
     if (refreshTimer) clearInterval(refreshTimer);
     const secs = Math.max(2, Number(cfg?.refresh_secs || 3));
     refreshTimer = setInterval(() => {
-      const activeTag = document.activeElement?.tagName;
-      const editing = activeTag === 'INPUT' || activeTag === 'SELECT' || activeTag === 'TEXTAREA';
+      const editing = isEditableElement(document.activeElement);
       if (!document.hidden && !editing && !benchRunning && !document.querySelector('.modal-backdrop.open')) {
         renderView(false);
       }
@@ -195,56 +371,67 @@
 
   function openCleanModal() {
     if (!lastSnap) return;
-    lastFocused = document.activeElement;
+    applyModalTranslations();
     const list = $('cleanModalList');
     if (list) {
       const apps = lastSnap.cleanable_apps || [];
       list.innerHTML = apps.length
         ? apps.map((a) => `<label class="kv-row"><span><input type="checkbox" class="clean-app-chk" value="${esc(a.name)}" /> <strong>${esc(a.name)}</strong></span><span class="muted tabular">${fmtBytes(a.mem_bytes)}</span></label>`).join('')
-        : '<div class="muted">Kapatılabilecek arka plan uygulaması bulunamadı.</div>';
+        : `<div class="muted">${esc(t('clean_empty'))}</div>`;
     }
     const chk = $('cleanUnloadModels');
     if (chk) chk.checked = false;
-    $('cleanModal')?.classList.add('open');
+    openModal('cleanModal');
   }
 
   function openRemoveHelperModal() {
     const audit = lastSnap?.legacy_fan_helper;
     if (!audit || !audit.present) return;
-    lastFocused = document.activeElement;
+    applyModalTranslations();
     const box = $('removeHelperDetails');
     if (box) {
-      box.innerHTML = `<div><code class="path">${esc(audit.path)}</code></div><div class="muted">uid:${esc(audit.owner_uid)} · mode:${esc(audit.mode_octal)} · ${audit.is_symlink ? 'SYMLINK' : 'dosya'}</div>`;
+      const kind = audit.is_symlink ? t('helper_kind_symlink') : t('helper_kind_file');
+      box.innerHTML = `<div><code class="path">${esc(audit.path)}</code></div><div class="muted">uid:${esc(audit.owner_uid)} · mode:${esc(audit.mode_octal)} · ${esc(kind)}</div>`;
     }
-    $('removeHelperModal')?.classList.add('open');
+    openModal('removeHelperModal');
   }
 
   function openStorageTrashModal(rawArg) {
     const paths = String(rawArg || '').split('\n').map((s) => s.trim()).filter(Boolean);
     if (!paths.length) return;
-    lastFocused = document.activeElement;
+    applyModalTranslations();
     pendingTrashPaths = paths;
     const box = $('storageTrashList');
     if (box) {
       box.innerHTML = paths.map((p) => `<div><code class="path">${esc(p)}</code></div>`).join('');
     }
-    $('storageTrashModal')?.classList.add('open');
+    openModal('storageTrashModal');
   }
 
   async function openModelDeleteModal(idx, mode) {
     const m = inventory?.models?.[Number(idx)];
     if (!m) return;
-    lastFocused = document.activeElement;
+    applyModalTranslations();
     try {
       const plan = await invoke('plan_model_delete', { provider: m.provider, modelId: m.id, mode });
       pendingDelete = { provider: m.provider, modelId: m.id, mode };
+      const title = $('modelDeleteTitle');
+      if (title) title.textContent = mode === 'safe' ? t('delete_title_trash') : t('delete_title');
+      const confirmBtn = $('modelDeleteConfirmBtn');
+      if (confirmBtn) confirmBtn.textContent = mode === 'safe' ? t('delete_confirm_trash') : t('delete_confirm');
       const desc = $('modelDeleteDesc');
-      if (desc) desc.textContent = `${m.name} (${m.provider_label}) · Açılacak net alan: ${fmtBytes(plan.net_reclaimable_bytes)}`;
+      if (desc) {
+        desc.textContent = t('delete_reclaim', {
+          name: m.name,
+          provider: m.provider_label,
+          size: fmtBytes(plan.net_reclaimable_bytes)
+        });
+      }
       const box = $('modelDeletePlanBox');
       if (box) {
         const rmHtml = (plan.files_to_remove || []).slice(0, 8).map((f) => `<div><code class="path">${esc(f.path)}</code> (${fmtBytes(f.size_bytes)})</div>`).join('');
         const keepHtml = (plan.shared_files_preserved || []).length
-          ? `<div class="mt-8"><strong>Korunan ortak dosyalar (${plan.shared_files_preserved.length}):</strong>${plan.shared_files_preserved.slice(0, 6).map((s) => `<div class="muted"><code class="path">${esc(s.path)}</code> (${esc((s.referenced_by || []).join(', '))})</div>`).join('')}</div>`
+          ? `<div class="mt-8"><strong>${esc(t('delete_shared_title', { count: plan.shared_files_preserved.length }))}</strong>${plan.shared_files_preserved.slice(0, 6).map((s) => `<div class="muted"><code class="path">${esc(s.path)}</code> (${esc((s.referenced_by || []).join(', '))})</div>`).join('')}</div>`
           : '';
         box.innerHTML = rmHtml + keepHtml;
       }
@@ -252,23 +439,23 @@
       const secWrap = $('modelDeleteSecondWrap');
       if (secChk) secChk.checked = false;
       if (secWrap) secWrap.classList.toggle('is-hidden', mode !== 'clean_complete');
-      $('modelDeleteModal')?.classList.add('open');
+      openModal('modelDeleteModal');
     } catch (err) {
       flashStatus(String(err));
     }
   }
 
   async function openUninstallModal() {
-    lastFocused = document.activeElement;
+    applyModalTranslations();
     try {
       const plan = await invoke('plan_exis_uninstall');
       const box = $('uninstallPlanBox');
       if (box) {
-        const own = (plan.exis_owned_paths || []).map((p) => `<div><code class="path">${esc(p.path)}</code> (${p.exists ? fmtBytes(p.size_bytes) : 'yok'})</div>`).join('');
-        const prot = (plan.protected_user_ai_paths || []).map((p) => `<div class="muted">Korunur: <code class="path">${esc(p)}</code></div>`).join('');
+        const own = (plan.exis_owned_paths || []).map((p) => `<div><code class="path">${esc(p.path)}</code> (${p.exists ? fmtBytes(p.size_bytes) : esc(t('uninstall_missing'))})</div>`).join('');
+        const prot = (plan.protected_user_ai_paths || []).map((p) => `<div class="muted">${esc(t('uninstall_preserved'))} <code class="path">${esc(p)}</code></div>`).join('');
         box.innerHTML = own + (prot ? `<div class="mt-8">${prot}</div>` : '');
       }
-      $('uninstallModal')?.classList.add('open');
+      openModal('uninstallModal');
     } catch (err) {
       flashStatus(String(err));
     }
@@ -343,7 +530,10 @@
     } else if (action === 'confirm-model-delete') {
       if (!pendingDelete) return;
       const sec = Boolean($('modelDeleteSecondChk')?.checked);
-      if (pendingDelete.mode === 'clean_complete' && !sec) return;
+      if (pendingDelete.mode === 'clean_complete' && !sec) {
+        $('modelDeleteSecondChk')?.focus();
+        return;
+      }
       closeModals();
       await invoke('apply_model_delete', {
         provider: pendingDelete.provider,
@@ -373,8 +563,8 @@
       });
       if (res) {
         const msg = res.trashed_paths.length
-          ? `${res.trashed_paths.length} öğe Çöp Sepeti'ne taşındı (${fmtBytes(res.reclaimed_bytes)} açıldı).`
-          : (res.skipped_paths[0] || 'Taşınacak uygun öğe bulunamadı.');
+          ? t('status_trashed', { count: res.trashed_paths.length, size: fmtBytes(res.reclaimed_bytes) })
+          : (res.skipped_paths[0] || t('status_trash_none'));
         storageOverview = await invoke('scan_storage_overview').catch(() => storageOverview);
         if (selectedLeftoverApp) {
           appLeftoverPlan = await invoke('scan_app_leftovers', { appPath: selectedLeftoverApp }).catch(() => null);
@@ -400,21 +590,21 @@
       const enable = arg.slice(0, sep) === 'enable';
       const plistPath = arg.slice(sep + 1);
       await invoke('toggle_launch_agent', { plistPath, enable, confirmed: true })
-        .then((item) => flashStatus(`${item.label} ${enable ? 'etkinleştirildi' : 'devre dışı bırakıldı'}.`))
+        .then((item) => flashStatus(t(enable ? 'status_agent_enabled' : 'status_agent_disabled', { label: item.label })))
         .catch((e) => flashStatus(String(e)));
       await refreshLaunchAgents();
     } else if (action === 'copy-text') {
       await invoke('copy_text', { text: arg });
-      flashStatus('Panoya kopyalandı.');
+      flashStatus(t('status_copied'));
     } else if (action === 'copy-report') {
       const pre = document.querySelector('.report-pre');
       if (pre) {
         await invoke('copy_text', { text: pre.textContent || '' });
-        flashStatus('Teşhis raporu kopyalandı.');
+        flashStatus(t('status_report_copied'));
       }
     } else if (action === 'unload-ollama') {
       const n = await invoke('unload_ollama');
-      flashStatus(n > 0 ? `${n} model bellekten kapatıldı.` : 'Bellekte açık model bulunmuyor.');
+      flashStatus(n > 0 ? t('status_unloaded', { count: n }) : t('status_no_loaded'));
       await renderView(true);
     } else if (action === 'open-clean-modal') {
       openCleanModal();
@@ -424,19 +614,23 @@
       closeModals();
       if (!apps.length && !unloadModels) return;
       const res = await invoke('clean_memory', { apps, unloadModels });
-      flashStatus(`+${fmtBytes(res.reclaimed_bytes)} RAM açıldı.`);
+      flashStatus(t('status_ram_freed', { size: fmtBytes(res.reclaimed_bytes) }));
       await renderView(true);
     } else if (action === 'quit-single-app') {
       await invoke('quit_single_app', { appName: arg });
       await renderView(true);
     } else if (action === 'restore-legacy-auto') {
-      await invoke('restore_legacy_fan_auto').then(() => flashStatus('Fanlar macOS Otomatik moduna döndürüldü.')).catch((e) => flashStatus(String(e?.message || e)));
+      await invoke('restore_legacy_fan_auto')
+        .then(() => flashStatus(t('status_fans_auto')))
+        .catch((e) => flashStatus(String(e?.message || e)));
       await renderView(true);
     } else if (action === 'open-remove-helper-modal') {
       openRemoveHelperModal();
     } else if (action === 'confirm-remove-helper') {
       closeModals();
-      await invoke('uninstall_fan_helper', { confirmed: true }).then(() => flashStatus('Eski fan yardımcısı kaldırıldı.')).catch((e) => flashStatus(String(e?.message || e)));
+      await invoke('uninstall_fan_helper', { confirmed: true })
+        .then(() => flashStatus(t('status_helper_removed')))
+        .catch((e) => flashStatus(String(e?.message || e)));
       await renderView(true);
     } else if (action === 'preview-profile') {
       const idx = Number(arg);
@@ -456,9 +650,14 @@
       await renderView(false);
     } else if (action === 'apply-pending-diff') {
       if (!pendingProfileTuning) return;
-      flashStatus('Profil uygulanıyor, Ollama yeniden başlatılıyor...');
+      flashStatus(t('status_applying_profile'));
       await invoke('apply_ollama_transaction', { tuning: pendingProfileTuning, restartOllama: true, confirmed: true })
-        .then(() => { pendingDiff = null; pendingProfileTuning = null; selectedProfileIdx = null; flashStatus('Ayarlar yedeklenerek uygulandı.'); })
+        .then(() => {
+          pendingDiff = null;
+          pendingProfileTuning = null;
+          selectedProfileIdx = null;
+          flashStatus(t('status_profile_applied'));
+        })
         .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'cancel-pending-diff') {
@@ -482,63 +681,100 @@
         pendingDiff = await invoke('preview_ollama_transaction', { tuning: manualTuning });
         await renderView(false);
       } else {
-        flashStatus('Manuel Ollama ayarları kaydediliyor...');
+        flashStatus(t('status_saving_manual'));
         await invoke('apply_ollama_transaction', { tuning: manualTuning, restartOllama: true, confirmed: true })
-          .then(() => { pendingDiff = null; pendingProfileTuning = null; flashStatus('Manuel ayarlar uygulandı ve geri alma noktası kaydedildi.'); })
+          .then(() => {
+            pendingDiff = null;
+            pendingProfileTuning = null;
+            flashStatus(t('status_manual_applied'));
+          })
           .catch((e) => flashStatus(String(e)));
         await renderView(true);
       }
     } else if (action === 'ctrl-ollama') {
-      flashStatus(`Ollama servisi (${arg})...`);
+      const actionKey = arg === 'start'
+        ? 'status_ollama_start'
+        : arg === 'restart'
+          ? 'status_ollama_restart'
+          : arg === 'stop'
+            ? 'status_ollama_stop'
+            : 'status_ollama_action';
+      flashStatus(t(actionKey, { action: arg }));
       await invoke('control_ollama', { action: arg }).catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'prune-tx-history') {
-      const n = await invoke('prune_transaction_history').catch((e) => { flashStatus(String(e)); return 0; });
-      if (n > 0) flashStatus(`${n} eski arşiv kaydı temizlendi.`);
+      const n = await invoke('prune_transaction_history').catch((e) => {
+        flashStatus(String(e));
+        return 0;
+      });
+      if (n > 0) flashStatus(t('status_archive_pruned', { count: n }));
       await renderView(true);
     } else if (action === 'run-benchmark') {
       const selectEl = $('benchModelSelect');
       const model = (selectEl && selectEl.value) || selectedBenchModel || lastSnap?.installed_models?.[0]?.name;
-      if (!model) { flashStatus('Test için kurulu Ollama modeli bulunamadı.'); return; }
+      if (!model) {
+        flashStatus(t('status_bench_no_model'));
+        return;
+      }
       openAccordions.add('ai-bench');
       const promptEl = $('benchCustomPrompt');
       if (promptEl) customPrompt = promptEl.value;
       const promptToSend = customPrompt.trim() || 'Explain unified memory on Apple Silicon in three clear sentences.';
       selectedBenchModel = model;
       benchRunning = true;
-      statusMessage = `Hız testi çalışıyor (${model})... Bu işlem 5–20 saniye sürebilir.`;
+      statusMessage = t('status_bench_running', { model });
       await renderView(false);
       const res = await invoke('run_model_benchmark', {
-        req: { backend: 'ollama', base_url: 'http://127.0.0.1:11434', model, prompt: promptToSend, num_predict: 96, context_length: 4096, disable_thinking: false, kv_cache_type: null, flash_attention: null }
-      }).catch((e) => { flashStatus(String(e)); return null; });
+        req: {
+          backend: 'ollama',
+          base_url: 'http://127.0.0.1:11434',
+          model,
+          prompt: promptToSend,
+          num_predict: 96,
+          context_length: 4096,
+          disable_thinking: false,
+          kv_cache_type: null,
+          flash_attention: null
+        }
+      }).catch((e) => {
+        flashStatus(String(e));
+        return null;
+      });
       benchRunning = false;
       if (res) {
         if (!benchBefore) {
           benchBefore = res;
-          flashStatus('İlk ölçüm tamamlandı. Şimdi bir profil seçip testi yineleyebilirsin.');
+          flashStatus(t('status_bench_baseline'));
         } else {
           benchAfter = res;
-          flashStatus('Karşılaştırma ölçümü tamamlandı.');
+          flashStatus(t('status_bench_compared'));
         }
       }
       await renderView(true);
     } else if (action === 'reset-benchmark') {
       benchBefore = null;
       benchAfter = null;
-      flashStatus('Hız testi sonuçları sıfırlandı.');
+      flashStatus(t('status_bench_reset'));
       await renderView(false);
     } else if (action === 'undo-last-tx') {
-      await invoke('undo_last_transaction', { restartOllama: true }).then(() => flashStatus('Son değişiklik geri alındı.')).catch((e) => flashStatus(String(e)));
+      await invoke('undo_last_transaction', { restartOllama: true })
+        .then(() => flashStatus(t('status_tx_undone')))
+        .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'restore-tx-point') {
-      await invoke('restore_transaction_point', { txId: arg, restartOllama: true }).then(() => flashStatus('Seçili yedeğe geri dönüldü.')).catch((e) => flashStatus(String(e)));
+      await invoke('restore_transaction_point', { txId: arg, restartOllama: true })
+        .then(() => flashStatus(t('status_tx_restored')))
+        .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'restore-all-tx') {
-      await invoke('restore_all_transactions', { restartOllama: true }).then(() => flashStatus('Tüm ayarlar ilk haline döndürüldü.')).catch((e) => flashStatus(String(e)));
+      await invoke('restore_all_transactions', { restartOllama: true })
+        .then(() => flashStatus(t('status_tx_restored_all')))
+        .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'toggle-lang') {
       if (!cfg) return;
-      cfg.lang = cfg.lang === 'en' ? 'tr' : 'en';
+      cfg.lang = currentLang() === 'en' ? 'tr' : 'en';
+      syncLocale();
       await invoke('save_config', { newCfg: cfg });
       await renderView(false);
     } else if (action === 'toggle-theme') {
@@ -550,8 +786,14 @@
       const restoreSettings = Boolean($('uninstallRestoreTx')?.checked);
       const removeAppBundle = Boolean($('uninstallRemoveApp')?.checked);
       closeModals();
-      await invoke('apply_exis_uninstall', { req: { confirmed: true, restore_exis_settings: restoreSettings, remove_app_bundle: removeAppBundle } })
-        .then((r) => flashStatus(`Temizlendi: ${(r.removed_paths || []).length} öğe.`))
+      await invoke('apply_exis_uninstall', {
+        req: {
+          confirmed: true,
+          restore_exis_settings: restoreSettings,
+          remove_app_bundle: removeAppBundle
+        }
+      })
+        .then((r) => flashStatus(t('status_uninstalled', { count: (r.removed_paths || []).length })))
         .catch((e) => flashStatus(String(e)));
       await renderView(true);
     } else if (action === 'open-activity-monitor') {
@@ -608,21 +850,42 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeModals(); return; }
-    if (!e.metaKey) return;
-    if (e.key === ',') { e.preventDefault(); handleAction('open-tab', 'system'); }
-    else if (e.key.toLowerCase() === 'w') { e.preventDefault(); invoke('hide_window').catch(() => {}); }
-    else if (e.key.toLowerCase() === 'r') { e.preventDefault(); renderView(true); }
-    else if (e.key >= '1' && e.key <= '6') { e.preventDefault(); handleAction('open-tab', TABS[Number(e.key) - 1]); }
+    if (e.key === 'Escape') {
+      if (closeModals()) e.preventDefault();
+      return;
+    }
+    if (document.querySelector('.modal-backdrop.open')) return;
+    if (isEditableElement(document.activeElement) || isEditableElement(e.target)) return;
+    if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+
+    const key = e.key.toLowerCase();
+    if (key === 'w') {
+      e.preventDefault();
+      invoke('hide_window').catch(() => {});
+    } else if (key === 'r') {
+      e.preventDefault();
+      handleAction('refresh', '').catch((err) => flashStatus(String(err)));
+    } else if (!showOnboarding && key === ',') {
+      e.preventDefault();
+      handleAction('open-tab', 'system').catch((err) => flashStatus(String(err)));
+    } else if (!showOnboarding && key >= '1' && key <= '6') {
+      e.preventDefault();
+      handleAction('open-tab', TABS[Number(key) - 1]).catch((err) => flashStatus(String(err)));
+    }
   });
 
   listen('open-tab', (e) => handleAction('open-tab', String(e.payload || 'cockpit')));
-  listen('open-clean-modal', async () => { activeTab = 'cockpit'; await renderView(true); openCleanModal(); });
+  listen('open-clean-modal', async () => {
+    activeTab = 'cockpit';
+    await renderView(true);
+    openCleanModal();
+  });
 
   (async function init() {
     applyTheme(themeMode);
     try {
       cfg = await invoke('get_config');
+      syncLocale();
       showOnboarding = !cfg.onboarding_seen;
       await renderView(false, true);
       inventory = await invoke('get_unified_models').catch(() => null);

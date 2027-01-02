@@ -41,6 +41,20 @@ struct AppState {
     thermal_phase: AtomicU8,
 }
 
+fn select_cpu_temp_c(sensors: &[exis_core::TempSensorReading]) -> Option<f64> {
+    sensors
+        .iter()
+        .find(|s| s.name == "CPU Core Average")
+        .and_then(|s| s.temp_c.copied_value())
+        .or_else(|| {
+            sensors
+                .iter()
+                .find(|s| s.category == "CPU")
+                .and_then(|s| s.temp_c.copied_value())
+        })
+        .or_else(|| sensors.first().and_then(|s| s.temp_c.copied_value()))
+}
+
 // ==================== MAIN ====================
 
 fn main() {
@@ -320,12 +334,9 @@ fn main() {
 
                     // Reuse <2s fresh hardware reading from the 1s hardware thread (zero extra SMC/IOHID IPC)
                     let hw = mac_hw::read_cached_hw_or_live(Duration::from_secs(2));
-                    let cpu_temp = hw
-                        .sensors
-                        .iter()
-                        .find(|s| s.name == "CPU Core Average")
-                        .and_then(|s| s.temp_c.copied_value())
-                        .or_else(|| hw.sensors.first().and_then(|s| s.temp_c.copied_value()));
+                    let cpu_temp = select_cpu_temp_c(&hw.sensors);
+                    // Reuse 5s cached Apple Silicon GPU telemetry (returns None when unavailable, never fake 0)
+                    let gpu_pct = read_apple_gpu_telemetry().utilization_pct.map(f64::from);
 
                     {
                         let state = handle.state::<AppState>();
@@ -333,7 +344,7 @@ fn main() {
                             .telemetry_history
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
-                        hist.push(ram_pct, None, cpu_temp);
+                        hist.push(ram_pct, gpu_pct, cpu_temp);
                     }
 
                     let title = format_tray_title(
@@ -1461,5 +1472,57 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quit_gui_app_rejects_non_allowlisted_and_injection_payloads() {
+        assert!(!quit_gui_app("Safari\" to do shell script \"id"));
+        assert!(!quit_gui_app("Terminal"));
+        assert!(!quit_gui_app("Finder"));
+        assert!(!quit_gui_app(""));
+        assert!(!quit_gui_app("Safari\nquit"));
+    }
+
+    #[test]
+    fn background_telemetry_sample_prefers_cpu_sensor_and_records_all_three_series() {
+        let sensors = vec![
+            exis_core::TempSensorReading {
+                name: "GPU Cluster Average".into(),
+                category: "GPU".into(),
+                icon: "gpu".into(),
+                temp_c: exis_core::Metric::Value(41.0),
+            },
+            exis_core::TempSensorReading {
+                name: "Performance Core 1".into(),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: exis_core::Metric::Value(52.4),
+            },
+        ];
+        assert_eq!(select_cpu_temp_c(&sensors), Some(52.4));
+
+        let with_avg = vec![
+            sensors[0].clone(),
+            sensors[1].clone(),
+            exis_core::TempSensorReading {
+                name: "CPU Core Average".into(),
+                category: "CPU".into(),
+                icon: "cpu".into(),
+                temp_c: exis_core::Metric::Value(48.7),
+            },
+        ];
+        assert_eq!(select_cpu_temp_c(&with_avg), Some(48.7));
+
+        let mut rb = exis_core::TelemetryRingBuffer::new(60);
+        let gpu = gpu::GpuTelemetry {
+            utilization_pct: Some(37.5_f32),
+            ..Default::default()
+        };
+        let gpu_pct = gpu.utilization_pct.map(f64::from);
+        rb.push(Some(61.2), gpu_pct, select_cpu_temp_c(&with_avg));
+        let snap = rb.snapshot();
+        assert_eq!(snap.ram_pct, vec![61.2]);
+        assert_eq!(snap.gpu_pct, vec![37.5]);
+        assert_eq!(snap.cpu_temp_c, vec![48.7]);
     }
 }

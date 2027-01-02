@@ -3,7 +3,7 @@
 cask "exis" do
   arch arm: "AppleSilicon"
 
-  version "2.6.0"
+  version "2.6.1"
   sha256 "REPLACE_WITH_NOTARIZED_DMG_SHA256"
 
   url "https://github.com/mduhanfindikci/exis/releases/download/v#{version}/EXIS-v#{version}-#{arch}.dmg"
@@ -20,6 +20,7 @@ cask "exis" do
   zap trash: [
     "~/.config/exis",
     "~/.config/localai-guard",
+    "~/Library/Application Support/EXIS",
     "~/Library/Application Support/com.mduhanfindikci.exis",
     "~/Library/Caches/com.mduhanfindikci.exis",
     "~/Library/Logs/EXIS",
