@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 # JSON state persistence for reversible user LaunchAgent toggle snapshots (already in workspace lockfile; MIT OR Apache-2.0)
 serde_json = "1"
 # Bounded no-follow directory traversal for allowlisted developer/AI cache and large-file scanning (already in lockfile; Unlicense OR MIT)
-walkdir = "2"
+walkdir = "3"
 # POSIX & Mach kernel bindings: host_statistics64, vm_statistics64, sysctlbyname, sysconf (already in lockfile; MIT OR Apache-2.0)
 libc = "0.2"
 
